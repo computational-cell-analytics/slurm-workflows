@@ -342,32 +342,36 @@ def step_row(
 def cochlea_parts(
     cochlea: str,
 ) -> tuple:
-    """Split the name of a cochlea, e.g. 'M_AMD_000137_L' or 'M_AMD_000137_L_v2'.
+    """Split the name of a cochlea, e.g. 'M_AMD_000137_L', 'M_AMD_000137_L_v2' or 'M_LR_000169_R_fused'.
+
+    The suffix marks a second acquisition, e.g. '_v2', or another S3 dataset of the same cochlea,
+    e.g. '_fused'.
 
     Args:
         cochlea: Name of the cochlea.
 
     Returns:
         tuple of str: the species, the experimenter initials, the animal index, the side, and the
-            version suffix with its '_', e.g. '_v2', or an empty string.
+            suffix with its '_', e.g. '_v2', or an empty string.
 
     Raises:
         ValueError: If the name does not have the format of a cochlea.
     """
     content = cochlea.split("_")
-    if len(content) < 4 or (len(content) > 4 and not content[4].startswith("v")):
+    if (len(content) not in (4, 5) or not all(content) or
+            (len(content) == 5 and re.fullmatch("[A-Za-z0-9]+", content[4]) is None)):
         raise ValueError(f"The parameter cochlea '{cochlea}' does not have the format "
-                         "<species>_<initials>_<index>_<side>[_v<N>], e.g. M_AMD_000137_L.")
-    version = "_" + content[4] if len(content) > 4 else ""
-    return content[0], content[1], content[2], content[3], version
+                         "<species>_<initials>_<index>_<side>[_<suffix>], e.g. M_AMD_000137_L or M_AMD_000137_L_v2.")
+    suffix = "_" + content[4] if len(content) == 5 else ""
+    return content[0], content[1], content[2], content[3], suffix
 
 
 def short_cochlea_name(
     cochlea: str,
 ) -> str:
-    """Return the cochlea part of the names of a job, e.g. 'MAMD137L' or 'MAMD137Lv2'.
+    """Return the cochlea part of the names of a job, e.g. 'MAMD137L', 'MAMD137Lv2' or 'MLR169Rfused'.
 
-    The version suffix stays, so two versions of a cochlea do not share an archive folder.
+    The suffix stays, so two datasets of a cochlea do not share an archive folder.
 
     Args:
         cochlea: Name of the cochlea.
@@ -375,8 +379,8 @@ def short_cochlea_name(
     Returns:
         str: The name without '_' and without the leading zeros of the animal index.
     """
-    species, experimenter, number, side, version = cochlea_parts(cochlea)
-    return f"{species}{experimenter}{number.lstrip('0')}{side}{version[1:]}"
+    species, experimenter, number, side, suffix = cochlea_parts(cochlea)
+    return f"{species}{experimenter}{number.lstrip('0')}{side}{suffix[1:]}"
 
 
 def n5_name(
@@ -384,7 +388,7 @@ def n5_name(
     number: str,
     side: str,
     stains: list,
-    version: str,
+    suffix: str,
 ) -> str:
     """Return the file name of the n5 written by the initial processing.
 
@@ -393,14 +397,14 @@ def n5_name(
         number: Animal index of the cochlea, with leading zeros.
         side: Side of the cochlea.
         stains: Every stain of the n5, in the order of its setups.
-        version: Version suffix of the cochlea, or an empty string.
+        suffix: Suffix of the cochlea name, e.g. '_v2', or an empty string.
 
     Returns:
         str: File name of the n5.
     """
     stains_str = "_".join(stains)
 
-    return f"{prefix}_{number.lstrip('0')}{side}_{stains_str}_fused{version}.n5"
+    return f"{prefix}_{number.lstrip('0')}{side}_{stains_str}_fused{suffix}.n5"
 
 
 def prediction_name(
@@ -632,7 +636,7 @@ def n5_candidates(
     side: str,
     stains: list,
     stain: str,
-    version: str,
+    suffix: str,
 ) -> list:
     """Return the n5 files which can hold one stain, with the input key of the stain.
 
@@ -645,7 +649,7 @@ def n5_candidates(
         side: Side of the cochlea.
         stains: Every stain of the cochlea, in the order of the setups of the n5, or None.
         stain: The stain to read.
-        version: Version suffix of the cochlea, or an empty string.
+        suffix: Suffix of the cochlea name, e.g. '_v2', or an empty string.
 
     Returns:
         list of tuple: the file name and the input key of each candidate. The n5 with every stain
@@ -654,9 +658,9 @@ def n5_candidates(
     candidates = []
 
     if stains and stain in stains:
-        candidates.append((n5_name(prefix, number, side, stains, version), N5_KEY.format(stains.index(stain))))
+        candidates.append((n5_name(prefix, number, side, stains, suffix), N5_KEY.format(stains.index(stain))))
 
-    candidates.append((n5_name(prefix, number, side, [stain], version), N5_KEY.format(0)))
+    candidates.append((n5_name(prefix, number, side, [stain], suffix), N5_KEY.format(0)))
 
     return candidates
 
@@ -908,7 +912,7 @@ def prepare_step(
         placeholder_values.setdefault(f"stain_{group_name}", group_spec["stain"])
 
     cochlea = placeholder_values["cochlea"]
-    species, experimenter, number, side, version = cochlea_parts(cochlea)
+    species, experimenter, number, side, suffix = cochlea_parts(cochlea)
     stains = placeholder_values.get("stains")
 
     prefix = "".join([species, experimenter])
@@ -944,7 +948,7 @@ def prepare_step(
         if not stains:
             raise ValueError(f"The template {template_name} needs the 'stains' parameter, which lists every "
                              "stain of the n5 data.")
-        inputs = [resolve_input(cochlea_dir, n5_candidates(prefix, number, side, stains, stain, version))
+        inputs = [resolve_input(cochlea_dir, n5_candidates(prefix, number, side, stains, stain, suffix))
                   for stain in stains]
         # The lists become bash arrays, so they are separated by spaces. A file name contains '_'.
         placeholder_values["cochlea_data"] = inputs[0][0]
@@ -960,7 +964,7 @@ def prepare_step(
         # The OME-Zarr of the S3 bucket is the fallback, because the n5 is deleted after a cochlea
         # is processed. The download step writes it only when the chain runs, so with '--download'
         # it is the only candidate.
-        candidates = n5_candidates(prefix, number, side, stains, stain, version)
+        candidates = n5_candidates(prefix, number, side, stains, stain, suffix)
         candidates.append((f"{stain}.ome.zarr", OME_ZARR_KEY))
         if args.download:
             candidates = candidates[-1:]

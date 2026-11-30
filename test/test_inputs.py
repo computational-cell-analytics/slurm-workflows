@@ -438,11 +438,14 @@ class SynapseNameTest(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(deployment.parse_prediction_name(name), {})
 
-    def test_short_cochlea_name_keeps_the_version_suffix(self):
+    def test_short_cochlea_name_keeps_the_suffix(self):
         self.assertEqual(deployment.short_cochlea_name("M_AMD_000137_L"), "MAMD137L")
         self.assertEqual(deployment.short_cochlea_name("M_AMD_000137_L_v2"), "MAMD137Lv2")
+        self.assertEqual(deployment.short_cochlea_name("M_LR_000169_R_fused"), "MLR169Rfused")
         self.assertEqual(deployment.cochlea_parts("M_AMD_000137_L_v2"), ("M", "AMD", "000137", "L", "_v2"))
-        for cochlea in ("M_AMD_000137", "M_AMD_000137_L_x2", "M_AMD_000137_L_"):
+        self.assertEqual(deployment.cochlea_parts("M_LR_000169_R_fused"), ("M", "LR", "000169", "R", "_fused"))
+        for cochlea in ("M_AMD_000137", "M_AMD_000137_L_", "M_AMD__000137_L", "M_AMD_000137_L_v2_x",
+                        "M_AMD_000137_L_v.2", "GLR_301L_PV_Vglut3_fused.n5"):
             with self.subTest(cochlea), self.assertRaisesRegex(ValueError, "does not have the format"):
                 deployment.cochlea_parts(cochlea)
 

@@ -81,7 +81,7 @@ The MoBIE steps write into `<mobie_project>/<cochlea>/`.
 
 ### The cochlea name
 
-A cochlea name has the format `<species>_<initials>_<index>_<side>[_v<N>]`:
+A cochlea name has the format `<species>_<initials>_<index>_<side>[_<suffix>]`:
 
 | Part | Example | Meaning |
 |---|---|---|
@@ -89,11 +89,12 @@ A cochlea name has the format `<species>_<initials>_<index>_<side>[_v<N>]`:
 | `<initials>` | `AMD` | The initials of the experimenter |
 | `<index>` | `000137` | The animal index, with leading zeros |
 | `<side>` | `L` | The cochlea side, `L` or `R` |
-| `_v<N>` | `_v2` | Optional: the version of a second acquisition |
+| `_<suffix>` | `_v2`, `_fused` | Optional: a second acquisition, or another S3 dataset of the same cochlea |
 
 The name of the n5 joins species and initials, and removes the leading zeros of the index:
 `M_AMD_000137_L` gives `MAMD_137L_<stains>_fused.n5`, and `M_AMD_000137_L_v2` gives
 `MAMD_137L_<stains>_fused_v2.n5`.
+A suffix holds only letters and digits.
 The species also selects the resources of a step, see [Placeholders of the deployment](#placeholders-of-the-deployment).
 
 ## The parameter file
@@ -120,7 +121,7 @@ The archive records the values in each sbatch script anyway.
 
 | Parameter | `mobie` | `sgn` | `ihc` | `synapses` | Purpose |
 |---|---|---|---|---|---|
-| `cochlea` | yes | yes | yes | yes | The cochlea name, `<species>_<initials>_<index>_<side>[_v<N>]`, e.g. `M_AMD_000137_L` |
+| `cochlea` | yes | yes | yes | yes | The cochlea name, `<species>_<initials>_<index>_<side>[_<suffix>]`, e.g. `M_AMD_000137_L` |
 | `stains` | yes | see text | see text | see text | Every stain of the cochlea, in the order of the setups of the n5 with every stain |
 | `sgn_version` | - | yes | - | - | A key of `models.SGN` |
 | `sgn_masking_threshold`, `sgn_legacy_mask` | - | optional | - | - | The legacy rule of the mask step, see [The mask rule](#the-mask-rule) |
@@ -372,6 +373,8 @@ have another name.
 For example, the source `PV` of `M_LR_000169_R` lists `images/ome-zarr/PV_resized.ome.zarr`.
 Keep the default stain `PV` in that case. Do not set `stain_SGN` to the name of the folder.
 
+A dataset with a suffix, e.g. `M_LR_000169_R_fused`, has no n5 under its name, so use `--download`.
+
 `--download` adds a first step, which copies the OME-Zarr folder of the source from the bucket to
 `<data_dir>/<cochlea>/<stain>.ome.zarr`, and the other steps read it.
 An interrupted download stays in `<stain>.ome.zarr.part`, so no step reads a partial copy.
@@ -426,8 +429,8 @@ The deployment also names each sbatch script with the model version and the coch
 A stain which is not the default of the group comes before the version, e.g.
 `<date>_sbatch_mask_IHC_Myo7a_v11b_MAMD137L.sbatch`.
 A step without a group, e.g. `mobie_add_image`, has no version in its name.
-The cochlea part leaves out the `_` and the leading zeros of the index, but keeps a version suffix of the
-cochlea, e.g. `MAMD137Lv2` for `M_AMD_000137_L_v2`.
+The cochlea part leaves out the `_` and the leading zeros of the index, but keeps the suffix of the
+cochlea, e.g. `MAMD137Lv2` for `M_AMD_000137_L_v2` and `MLR169Rfused` for `M_LR_000169_R_fused`.
 
 ## Next steps
 

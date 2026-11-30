@@ -20,6 +20,7 @@
     "mobie_transfer_dataset": {"group": null, "time": "12:00:00", "mem": "3G", "G": {"time": "14:00:00", "mem": "4G"}},
     "mobie_transfer_detection": {"group": null, "time": "00:10:00", "mem": "2G"},
     "mobie_transfer_segmentation": {"group": null, "time": "00:15:00", "mem": "2G"},
+    "register_stitching": {"group": null, "time": "00:40:00", "mem": "20G", "G": {"time": "01:30:00", "mem": "48G"}},
     "segment_IHC": {"group": "IHC", "time": "05:00:00", "mem": "100G", "G": {"time": "03:30:00", "mem": "200G"}},
     "segment_SGN": {"group": "SGN", "time": "05:30:00", "mem": "400G", "G": {"time": "16:00:00"}}
 }

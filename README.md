@@ -14,7 +14,7 @@ Feedback is appreciated.
 | Reader | Pages |
 |---|---|
 | A cochlea-net user who runs the pipelines | [Getting started](doc/hpc_01_getting_started.md) -> [Data transfer](doc/hpc_02_data_transfer.md) -> [Processing pipelines](doc/hpc_03_processing_pipelines.md). [HPC 101](doc/hpc_101.md) collects basic commands |
-| A cochlea-net user who converts raw data for the stitching | [Getting started](doc/hpc_01_getting_started.md) -> [Data transfer](doc/hpc_02_data_transfer.md) -> [Data conversion](doc/hpc_04_data_conversion.md) |
+| A cochlea-net user who converts and registers raw data for the stitching | [Getting started](doc/hpc_01_getting_started.md) -> [Data transfer](doc/hpc_02_data_transfer.md) -> [Data conversion](doc/hpc_04_data_conversion.md) |
 | An author of a new project or a new template | [Create a new project](doc/new_project.md) -> [Create a template](doc/new_template.md) -> the worked example `mockup_example/` |
 | An analyst of the archive | [The archive and the efficiency analysis](doc/archive.md) |
 
@@ -51,7 +51,7 @@ Each command runs the same code as its script.
 | `slurm_wf.summary` | `scripts/summary.py` | Print the efficiency of the archived jobs, and write one row per job to a table |
 | `slurm_wf.add_s3_dataset` | `scripts/add_s3_dataset.py` | Only for `cochlea-net`: add a dataset and its sources to the MoBIE project in the S3 bucket, and check or repair the bucket |
 | `slurm_wf.add_processing_metadata` | `scripts/add_processing_metadata.py` | Only for `cochlea-net`: add the cochlea, the stains and the model keys of each job to the `metadata.json` of an older archive |
-| `slurm_wf.convert` | `scripts/convert_cochlea.py` | Only for `cochlea-net`: convert the raw data of a cochlea in one command, from the download from UKON to the upload of the result, see [Data conversion](doc/hpc_04_data_conversion.md) |
+| `slurm_wf.convert` | `scripts/convert_cochlea.py` | Only for `cochlea-net`: convert and register the raw data of a cochlea in one command, from the download from UKON to the upload of the BigStitcher project for the workstation, see [Data conversion](doc/hpc_04_data_conversion.md) |
 
 Each command prints its options with `-h`.
 

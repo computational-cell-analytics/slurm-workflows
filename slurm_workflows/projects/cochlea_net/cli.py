@@ -8,7 +8,7 @@ which only the project cochlea-net uses.
 import argparse
 import sys
 
-from slurm_workflows.projects.cochlea_net.conversion import convert_cochlea
+from slurm_workflows.projects.cochlea_net.conversion import PART_NAMES, convert_cochlea
 from slurm_workflows.projects.cochlea_net.mobie import (add_s3_dataset, add_s3_sources, check_s3_datasets,
                                                         generate_local_project, generate_s3_project,
                                                         repair_s3_dataset)
@@ -119,17 +119,21 @@ def main_add_processing_metadata():
 
 def main_convert():
     parser = argparse.ArgumentParser(
-        description="Convert the raw data of one cochlea for the stitching in one command: download the raw data "
-        "from UKON, check it, convert it in a Slurm job, upload the n5 and the XML to UKON and, with --remove-raw, "
-        "remove the raw data on the cluster. Run it in a tmux session on a login node; outside tmux or screen it "
-        "stops. It asks for the GWDG password once, keeps it only in memory and checks it at once. The file "
+        description="Convert and register the raw data of one cochlea for the stitching in one command: download the "
+        "raw data from UKON, check it, convert it in a Slurm job, upload the n5 and the XML to UKON, with "
+        "--remove-raw remove the raw data on the cluster, register the tiles with BigStitcher-Spark in a second "
+        "Slurm job, and upload the BigStitcher project to 2_converted_stitching/spark on UKON. Run it in a tmux "
+        "session on a login node; outside tmux or screen it stops. It asks for the GWDG password once, keeps it "
+        "only in memory and checks it at once. The file "
         "convert_pipeline.json in the cochlea folder records the finished stages, so the same command continues "
-        "after an interruption. Run it in the folder of the slurm output files, as the deploy step.")
+        "after an interruption. The stages form the parts 'convert' (download to remove_raw) and 'register' "
+        "(register and upload_spark). Run it in the folder of the slurm output files, as the deploy step.")
 
     parser.add_argument("-j", "--params", type=str, required=True,
-                        help="Parameter file of the template convert_data, with the key 'ukon_dir': the sample "
-                             "folder on UKON, which holds the raw folder, e.g. "
-                             "UKON100/archiv/imaging/Lightsheet/Huiskengroup_CTLSM/<year>/<experimenter>/<sample>.")
+                        help="Parameter file of the templates convert_data and register_stitching, with the key "
+                             "'ukon_dir': the sample folder on UKON, which holds the raw folder, e.g. "
+                             "UKON100/archiv/imaging/Lightsheet/Huiskengroup_CTLSM/<year>/<experimenter>/<sample>, "
+                             "and the key 'grid_rows': the number of tile rows of the grid.")
     parser.add_argument("-s", "--settings", type=str, default=None,
                         help="Settings file of cochlea-net. Default: project_settings/cochlea-net.json")
     parser.add_argument("-u", "--username", type=str, default=None,
@@ -139,11 +143,11 @@ def main_convert():
     parser.add_argument("--poll-interval", dest="poll_interval", type=float, default=300,
                         help="Seconds between two queries of the job state. Default: %(default)s")
     parser.add_argument("--max-resubmits", dest="max_resubmits", type=int, default=2,
-                        help="Number of resubmissions after a TIMEOUT, a node failure or a preemption. "
+                        help="Number of resubmissions of each job after a TIMEOUT, a node failure or a preemption. "
                              "Default: %(default)s")
     parser.add_argument("--force", action="store_true", help="Pass --force to the deploy step.")
     parser.add_argument("--allow-dirty", dest="allow_dirty", action="store_true",
-                        help="Submit the conversion although a tracked repository has uncommitted changes. "
+                        help="Submit the jobs although a tracked repository has uncommitted changes. "
                              "Without it, the command stops before the password prompt.")
     parser.add_argument("--takeover", action="store_true",
                         help="Continue although the state file names a driver on another login node, e.g. after a "
@@ -154,12 +158,24 @@ def main_convert():
     parser.add_argument("--allow-no-tmux", dest="allow_no_tmux", action="store_true",
                         help="Run although the command does not run in tmux, screen or another terminal "
                              "multiplexer. It then stops when the connection to the cluster ends.")
+    parts = parser.add_mutually_exclusive_group()
+    parts.add_argument("--skip", action="append", default=[], choices=PART_NAMES, metavar="PART",
+                       help=f"Leave out a part: {', '.join(PART_NAMES)}. Repeat the option for more parts. A later "
+                            "run without this option runs the part.")
+    parts.add_argument("--only", action="append", default=[], choices=PART_NAMES, metavar="PART",
+                       help="Run only this part. Repeat the option for more parts. With --only register, the n5 "
+                            "must be on the cluster and on UKON, e.g. for a cochlea that was converted earlier.")
+    parser.add_argument("--redo", action="append", default=[], choices=PART_NAMES, metavar="PART",
+                        help="Run the finished stages of a part again, e.g. --redo register after a change of "
+                             "cochlea-stitching. The upload replaces the result on UKON, also a result that a person "
+                             "changed there. A job of the part that still waits or runs stops the command.")
     args = parser.parse_args()
 
     try:
         convert_cochlea(args.params, settings_file=args.settings, username=args.username,
                         remove_raw=args.remove_raw, poll_interval=args.poll_interval,
                         max_resubmits=args.max_resubmits, force=args.force, allow_dirty=args.allow_dirty,
-                        takeover=args.takeover, dry_run=args.dry_run, allow_no_tmux=args.allow_no_tmux)
+                        takeover=args.takeover, dry_run=args.dry_run, allow_no_tmux=args.allow_no_tmux,
+                        skip=args.skip, only=args.only, redo=args.redo)
     except (FileNotFoundError, ValueError) as exc:
         sys.exit(str(exc))

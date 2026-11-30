@@ -221,7 +221,7 @@ with `--submit`.
 A cochlea-net template needs a row in `templates/cochlea-net/steps.json`:
 
 ```json
-"segment_SGN": {"group": "SGN", "time": "05:30:00", "mem": "400G", "G": {"time": "16:00:00"}}
+"segment_SGN": {"group": "SGN", "time": "05:30:00", "mem": "48G", "G": {"time": "16:00:00"}}
 ```
 
 - `group`: `SGN`, `IHC`, `synapses`, or `null` for a template which serves more than one group.

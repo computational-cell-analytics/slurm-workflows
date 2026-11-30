@@ -90,6 +90,15 @@ Two values must match the steps above:
 - `cochlea-net_environment` and `mobie_environment` must be the name of the environment, i.e. `cochlea-net`.
 - `repositories.cochlea-net` must be the path of your cochlea-net clone, because the archive reads the git hash there.
 
+The registration of `slurm_wf.convert` needs two more values, see [Data conversion](hpc_04_data_conversion.md#register-the-tiles):
+
+- `repositories.cochlea-stitching` must be the path of your clone of
+  [cochlea-stitching](https://github.com/computational-cell-analytics/cochlea-stitching).
+- `bigstitcher_spark_jar` must be the path of the release jar of BigStitcher-Spark.
+
+The [setup of cochlea-stitching](https://github.com/computational-cell-analytics/cochlea-stitching#setup-on-gwdg-once)
+installs Java 21, downloads the jar and clones the repository. Do it once.
+
 `scripts/deploy.py` runs with the Python 3.6 of the login node, so it needs no environment.
 It also runs with the Python of an active environment.
 The archive calls `reportseff` for the efficiency report of a job.

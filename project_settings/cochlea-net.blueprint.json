@@ -12,10 +12,12 @@
     "mobie_project": "/path/to/cochlea-lightsheet/mobie_project/cochlea-lightsheet",
     "s3_remote": "cochlea-lightsheet:cochlea-lightsheet",
     "service_endpoint": "https://s3.fs.gwdg.de",
+    "bigstitcher_spark_jar": "/path/to/bs_local/BigStitcher-Spark-0.1.1-local.jar",
 
     "untracked_files_dirty": false,
     "repositories": {
-        "cochlea-net": "/path/to/cochlea-net"
+        "cochlea-net": "/path/to/cochlea-net",
+        "cochlea-stitching": "/path/to/cochlea-stitching"
     },
 
     "models": {

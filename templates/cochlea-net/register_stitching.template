@@ -1,0 +1,35 @@
+#!/bin/bash
+#SBATCH --job-name=<job_name>
+#SBATCH -t <time>
+#SBATCH --mail-user=<user_address>
+#SBATCH --mail-type=FAIL
+
+#SBATCH -p standard96s:shared
+#SBATCH -A <account_name>
+#SBATCH -c 8
+#SBATCH --mem <mem>
+
+# Print the exit code for the archive, see doc/new_template.md.
+trap 'exit 143' TERM
+trap 'echo "Exit code of the job: $?"' EXIT
+
+source ~/.bashrc
+micromamba activate <cochlea-net_environment>
+
+# The XML of the conversion. The registration reads only the levels s2 and s3 of its n5.
+INPUT=<data_dir>/<cochlea>/2_converted_stitching/<converted_name>.xml
+EXTERNAL_INPUT=<bigstitcher_spark_jar>
+# The BigStitcher project for the workstation: <converted_name>-spark.xml, interestpoints.n5, qc/ and summary.txt.
+# UKON gets the same folder. A new run replaces the project.
+OUTPUT_FOLDER=<data_dir>/<cochlea>/2_converted_stitching/spark
+
+# Verify the input of the job.
+if [ ! -f "$INPUT" ] ; then
+	echo "Missing input of the job: $INPUT"
+	exit 1
+fi
+
+# register.sh loads Java 21 and checks the environment. If a step or the QC fails, it ends with a non-zero exit code,
+# but it still writes the project from the last step that passed.
+JAR=<bigstitcher_spark_jar> ENV_NAME=<cochlea-net_environment> bash <repo:cochlea-stitching>/scripts/register.sh \
+	--xml "$INPUT" --name <converted_name> --rows <grid_rows> --out "$OUTPUT_FOLDER" || exit 1

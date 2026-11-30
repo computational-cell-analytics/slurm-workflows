@@ -81,6 +81,25 @@ CONVERSION_STEP = "convert_data"
 # Folder of the raw tiles in the cochlea folder. UKON uses the same name.
 RAW_FOLDER = "1_raw"
 
+# Step which registers the tiles and the channels of the converted data with BigStitcher-Spark. The scripts are in
+# the repository cochlea-stitching. The result is a BigStitcher project in the subfolder 'spark' of the converted
+# data.
+REGISTER_STEP = "register_stitching"
+
+# Steps of the stitching. They read the tiles of every stain, so they take no group, no stain and no 'stains'. They
+# name the converted data '<converted_name>'.
+STITCHING_STEPS = (CONVERSION_STEP, REGISTER_STEP)
+
+# Parameter of the registration: the number of tile rows of the grid. The data does not give it.
+GRID_ROWS_KEY = "grid_rows"
+
+# Setting of the registration: the path of the release jar of BigStitcher-Spark.
+SPARK_JAR_KEY = "bigstitcher_spark_jar"
+
+# Entry of 'repositories' in the settings for the clone of cochlea-stitching. It gives the placeholder
+# 'repo:cochlea-stitching', and the archive records its git hash.
+STITCHING_REPOSITORY = "cochlea-stitching"
+
 # Watershed defaults, used if the model directory has no 'best_best_params.json'.
 WATERSHED_DEFAULTS = {
     # default for SGN_v2
@@ -854,6 +873,33 @@ def apply_time_rule(
             "override it.")
 
 
+def check_register_values(
+    placeholder_values: dict,
+) -> int:
+    """Check the values which the template `REGISTER_STEP` needs.
+
+    Args:
+        placeholder_values: The settings and the job parameters as placeholder values.
+
+    Returns:
+        int: The number of tile rows of the grid.
+    """
+    rows = placeholder_values.get(GRID_ROWS_KEY)
+    if rows is None:
+        raise ValueError(f"The registration needs the parameter '{GRID_ROWS_KEY}': the number of tile rows of the "
+                         "grid, e.g. 2 for 3 columns x 2 rows of tiles, or 3 for 2 columns x 3 rows.")
+    if isinstance(rows, bool) or not str(rows).isdigit() or int(rows) < 1:
+        raise ValueError(f"The parameter '{GRID_ROWS_KEY}' must be a positive integer, not '{rows}'.")
+    if not placeholder_values.get(SPARK_JAR_KEY):
+        raise ValueError(f"The registration needs the key '{SPARK_JAR_KEY}' in the settings file: the path of the "
+                         "release jar of BigStitcher-Spark. See doc/hpc_04_data_conversion.md.")
+    if f"repo:{STITCHING_REPOSITORY}" not in placeholder_values:
+        raise ValueError(f"The registration needs the entry '{STITCHING_REPOSITORY}' in 'repositories' of the "
+                         "settings file: the path of the clone of cochlea-stitching. See "
+                         "doc/hpc_04_data_conversion.md.")
+    return int(rows)
+
+
 def prepare_step(
     settings: dict,
     placeholder_values: dict,
@@ -872,7 +918,7 @@ def prepare_step(
             changed in place.
         template_file: Path of the template. Its row of the steps file gives the group and the
             resources. A template without a group gets the group of the pipeline or of '--group',
-            except `CONVERSION_STEP`, which takes no group.
+            except the `STITCHING_STEPS`, which take no group.
         args: Parsed command line options.
         definition: Output of `load_pipeline()`, or None for a single job.
 
@@ -935,12 +981,14 @@ def prepare_step(
     if group is None:
         group = pipeline_group
 
-    if step_name == CONVERSION_STEP:
+    if step_name in STITCHING_STEPS:
         if pipeline_group is not None:
-            raise ValueError(f"The template {template_name} converts the raw tiles of every stain, so it takes "
-                             "no group.")
-        placeholder_values.setdefault("raw_folder", RAW_FOLDER)
+            raise ValueError(f"The template {template_name} reads the tiles of every stain, so it takes no group.")
         placeholder_values.setdefault("converted_name", cochlea)
+        if step_name == CONVERSION_STEP:
+            placeholder_values.setdefault("raw_folder", RAW_FOLDER)
+        elif step_name == REGISTER_STEP:
+            placeholder_values[GRID_ROWS_KEY] = check_register_values(placeholder_values)
 
     elif group is None:
         # The MoBIE templates convert every stain from an n5. The OME-Zarr of the S3 bucket is

@@ -21,5 +21,6 @@
     "mobie_transfer_detection": {"group": null, "time": "00:10:00", "mem": "2G"},
     "mobie_transfer_segmentation": {"group": null, "time": "00:15:00", "mem": "2G"},
     "segment_IHC": {"group": "IHC", "time": "06:00:00", "mem": "48G", "G": {"time": "04:30:00"}},
-    "segment_SGN": {"group": "SGN", "time": "05:30:00", "mem": "48G", "G": {"time": "16:00:00"}}
+    "segment_SGN": {"group": "SGN", "time": "05:30:00", "mem": "48G", "G": {"time": "16:00:00"}},
+    "register_stitching": {"group": null, "time": "00:40:00", "mem": "20G", "G": {"time": "01:30:00", "mem": "48G"}}
 }

@@ -395,6 +395,94 @@ class ConversionTest(unittest.TestCase):
         self.assertTrue(os.path.isdir(os.path.dirname(output)))
 
 
+class RegistrationTest(unittest.TestCase):
+    """The registration reads the converted data of every stain, so it needs no group, no stain and no model."""
+
+    COCHLEA = "M_AMD_000118_L"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.template = step_template(TEMPLATE_DIR, deployment.REGISTER_STEP)
+        self.repository = os.path.join(self.tmp.name, "cochlea-stitching")
+        self.jar = os.path.join(self.tmp.name, "bigstitcher-spark.jar")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def prepare(self, args=None, **parameters):
+        values = {"data_dir": self.tmp.name, "cochlea": self.COCHLEA, "grid_rows": 2, "bigstitcher_spark_jar": self.jar,
+                  "repo:cochlea-stitching": self.repository, **parameters}
+        values = {key: value for key, value in values.items() if value is not None}
+        values, script_name, _, _ = deployment.prepare_step({"data_dir": self.tmp.name, "models": {}}, values,
+                                                            self.template, args or deploy_args())
+        return values, script_name
+
+    def test_defaults(self):
+        values, script_name = self.prepare(grid_rows="3")
+
+        self.assertEqual((values["converted_name"], values["grid_rows"]), (self.COCHLEA, 3))
+        self.assertEqual((values["time"], values["mem"]), ("00:40:00", "20G"))
+        self.assertEqual(values["job_name"], "register-stitching_M-AMD-000118-L")
+        self.assertNotIn("stain", values)
+        self.assertEqual(script_name, "register_stitching_MAMD118L")
+
+    def test_gerbil_resources(self):
+        self.COCHLEA = "G_LR_000301_R"
+
+        values, _ = self.prepare()
+
+        self.assertEqual((values["time"], values["mem"]), ("01:30:00", "48G"))
+
+    def test_invalid_values(self):
+        cases = [("'grid_rows'", {"grid_rows": None}), ("positive integer", {"grid_rows": 0}),
+                 ("positive integer", {"grid_rows": "two"}), ("positive integer", {"grid_rows": True}),
+                 ("bigstitcher_spark_jar", {"bigstitcher_spark_jar": None}),
+                 ("cochlea-stitching", {"repo:cochlea-stitching": None})]
+        for message, parameters in cases:
+            with self.subTest(parameters=parameters):
+                with self.assertRaisesRegex(ValueError, message):
+                    self.prepare(**parameters)
+
+    def test_no_group(self):
+        with self.assertRaisesRegex(ValueError, "no group"):
+            self.prepare(deploy_args(group="SGN"))
+
+    def test_job(self):
+        bin_dir = os.path.join(self.tmp.name, "stub_bin")
+        os.makedirs(bin_dir)
+        write_executable(os.path.join(bin_dir, "micromamba"), MICROMAMBA_STUB)
+        args_file = os.path.join(self.tmp.name, "register_args")
+        os.makedirs(os.path.join(self.repository, "scripts"))
+        write_executable(os.path.join(self.repository, "scripts", "register.sh"),
+                         f'#!/bin/bash\nprintf "%s\\n" "JAR=$JAR" "ENV_NAME=$ENV_NAME" "$@" > {args_file}\nexit 1\n')
+        env = {"PATH": os.pathsep.join([bin_dir, "/usr/bin", "/bin"]), "HOME": self.tmp.name}
+
+        values, _ = self.prepare(converted_name="MAMD_118L_Vglut3_Bsn_CTBP2", user_address="a", account_name="b",
+                                 **{"cochlea-net_environment": "env"})
+        sbatch_file = os.path.join(self.tmp.name, "job.sbatch")
+        with contextlib.redirect_stdout(io.StringIO()):
+            render_template(self.template, sbatch_file, values)
+
+        cochlea_dir = os.path.join(self.tmp.name, self.COCHLEA)
+        xml = os.path.join(cochlea_dir, "2_converted_stitching", "MAMD_118L_Vglut3_Bsn_CTBP2.xml")
+        self.assertEqual(len(check_job_input(sbatch_file)), 1)
+        self.assertEqual(len(check_external_input(sbatch_file)), 1)
+        self.assertNotEqual(run(["bash", sbatch_file], env=env).returncode, 0)
+        self.assertFalse(os.path.exists(args_file))
+
+        write_file(xml)
+        write_file(self.jar)
+        os.makedirs(os.path.join(cochlea_dir, "2_converted_stitching", "spark"))
+        self.assertEqual(check_job_input(sbatch_file) + check_external_input(sbatch_file), [])
+        self.assertEqual(deployment.check_steps([self.template], [sbatch_file]), [])
+        # register.sh ends with 1 on a FAIL, so the job fails too.
+        result = run(["bash", sbatch_file], env=env)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(read_file(args_file).splitlines(),
+                         [f"JAR={self.jar}", "ENV_NAME=env", "--xml", xml, "--name", "MAMD_118L_Vglut3_Bsn_CTBP2",
+                          "--rows", "2", "--out", os.path.join(cochlea_dir, "2_converted_stitching", "spark")])
+
+
 class SynapseNameTest(unittest.TestCase):
     """The name of the synapse jobs is also the MoBIE source, so `add_s3_dataset --check` must accept it."""
 

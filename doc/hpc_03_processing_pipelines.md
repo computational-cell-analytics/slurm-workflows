@@ -129,6 +129,7 @@ The archive records the values in each sbatch script anyway.
 | `ihc_version` | - | - | yes | yes | A key of `models.IHC`. The `synapses` pipeline reads this IHC segmentation |
 | `ihc_masking_threshold`, `ihc_legacy_mask` | - | - | optional | - | The legacy rule of the mask step, see [The mask rule](#the-mask-rule) |
 | `synapse_version` | - | - | - | optional | A key of `models.Synapses`. Default: `synapse_v3` |
+| `synapse_threshold` | - | - | - | optional | The detection threshold of `detect_synapses`. Default: the value of the model version, see [The detection threshold of the synapses](#the-detection-threshold-of-the-synapses) |
 | `stain_SGN`, `stain_IHC`, `stain_synapses` | - | optional | optional | optional | The stain of the group. Defaults: `PV`, `Vglut3`, `CTBP2` |
 | `time`, `mem` | optional | optional | optional | optional | The resources of every step of the pipeline |
 | `sgn_center_distance_threshold`, `sgn_boundary_distance_threshold`, `sgn_distance_smoothing` | - | optional | - | - | The watershed values of `segment_SGN`, see [The watershed values of the segmentation](#the-watershed-values-of-the-segmentation) |
@@ -216,6 +217,19 @@ The deploy step takes each value from the first of these sources:
 The dry run shows the values in the line `Placeholder values of <sbatch script>`.
 A new watershed needs the `predictions.zarr` of the apply step, see
 [Cleanup of the intermediate data](#cleanup-of-the-intermediate-data).
+
+### The detection threshold of the synapses
+
+The step `detect_synapses` keeps the maxima of the prediction above a threshold.
+The default threshold depends on the model version:
+
+| Model version | Default threshold |
+|---|---|
+| `v12`, e.g. `synapse_v12` | `0.15` |
+| every other version, e.g. `synapse_v3` | `0.5` |
+
+The parameter `synapse_threshold` overrides the default, e.g. `"synapse_threshold": 0.2`.
+The dry run shows the value in the line `Placeholder values of <sbatch script>` of `detect_synapses`.
 
 ## Run a pipeline
 
@@ -418,6 +432,7 @@ The cochlea-net deployment adds these placeholder values to the settings and the
 | `cochlea_data_multi`, `input_key_multi`, `channel_multi` | MoBIE image templates only: the file, the key and the name of each stain of `stains`, separated by spaces | no |
 | `sgn_masking_threshold`, `sgn_legacy_mask`, and the same with `ihc_` | `mask_SGN` and `mask_IHC` only: `None` and `false`, the default rule of the mask, see [The mask rule](#the-mask-rule) | yes |
 | `synapse_version` | `synapse_v3` | yes |
+| `synapse_threshold` | `detect_synapses` only: the default of the model version, see [The detection threshold of the synapses](#the-detection-threshold-of-the-synapses) | yes |
 | `model` | The path of `models.<group>.<version>` | no |
 | `sgn_prediction`, `ihc_prediction`, `synapses_prediction` | The prediction folder of each group whose version is known: `<version>`, or `<stain>_<version>` for a stain which is not the default | no |
 | `synapse_ihc_prediction` | The folder of the synapse jobs, from both versions, e.g. `synapse_v3_ihc_v11` | no |

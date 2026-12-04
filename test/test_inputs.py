@@ -639,6 +639,50 @@ class JobNameTest(unittest.TestCase):
                          ("mask_IHC_v11_MAMD137Lv2", "mask-IHC-v11_M-AMD-000137-L-v2"))
 
 
+class SynapseThresholdTest(unittest.TestCase):
+    """The detection threshold of the synapses follows the model version, and a parameter overrides it."""
+
+    MODELS = {"IHC": {"IHC_v11": "/path/to/model"},
+              "Synapses": {"synapse_v3": "/path/to/model", "synapse_v12": "/path/to/model",
+                           "synapses_v12": "/path/to/model"}}
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def values(self, step="detect_synapses", **parameters):
+        values = {"data_dir": self.tmp.name, "cochlea": "M_AMD_000137_L", "ihc_version": "IHC_v11", **parameters}
+        values, _, _, _ = deployment.prepare_step({"data_dir": self.tmp.name, "models": self.MODELS}, values,
+                                                  step_template(TEMPLATE_DIR, step), deploy_args())
+        return values
+
+    def test_default_of_the_model_version(self):
+        self.assertEqual(self.values()["synapse_threshold"], "0.5")
+        self.assertEqual(self.values(synapse_version="synapse_v3")["synapse_threshold"], "0.5")
+
+        # The spelling of the model key does not change the threshold.
+        for version in ("synapse_v12", "synapses_v12"):
+            with self.subTest(version):
+                self.assertEqual(self.values(synapse_version=version)["synapse_threshold"], "0.15")
+
+    def test_parameter_overrides_the_default(self):
+        for version in ("synapse_v3", "synapse_v12"):
+            for threshold in (0.2, "0.2"):
+                with self.subTest(version=version, threshold=threshold):
+                    values = self.values(synapse_version=version, synapse_threshold=threshold)
+                    self.assertEqual(values["synapse_threshold"], "0.2")
+
+    def test_invalid_threshold(self):
+        for threshold in ("0,15", 0, 1.5, True, None):
+            with self.subTest(threshold), self.assertRaisesRegex(ValueError, "synapse_threshold"):
+                self.values(synapse_threshold=threshold)
+
+    def test_only_the_detection_gets_the_threshold(self):
+        self.assertNotIn("synapse_threshold", self.values("apply_synapses"))
+
+
 class PreviousRunTest(unittest.TestCase):
     """A mask step keeps an existing mask, even an incomplete one, so its rerun gives a warning."""
 

@@ -29,7 +29,7 @@ export MASK_PATH=<cochlea>/images/ome-zarr/<ihc_prediction>.ome.zarr
 export MASK_KEY="s0"
 
 export VOXEL_SIZE="0.38 0.38 0.38"
-export THRESHOLD=0.5
+export THRESHOLD=<synapse_threshold>
 
 # Keep MAX_DISTANCE equal to the one of 'mask_synapses', which checks the dilation of the mask
 # against it. A larger distance here matches detections the mask never covered.
@@ -37,6 +37,7 @@ export MAX_DISTANCE=3.0
 
 echo "Output directory: ${OUTPUT_FOLDER}"
 echo "Mask: ${MASK_PATH}"
+echo "Threshold: ${THRESHOLD}"
 
 # Verify the input of the job. A missing input stops the rest of the pipeline.
 for path in "$OUTPUT_FOLDER"/predictions.zarr ; do

@@ -38,7 +38,8 @@
         },
         "Synapses": {
             "synapse_v3": "/path/to/cochlea-lightsheet/trained_models/Synapses/synapse_detection_model_v3.pt",
-            "synapse_v5": "/path/to/cochlea-lightsheet/trained_models/Synapses/synapse_detection_model_v5.pt"
+            "synapse_v5": "/path/to/cochlea-lightsheet/trained_models/Synapses/synapse_detection_model_v5.pt",
+            "synapse_v12": "/path/to/cochlea-lightsheet/trained_models/Synapses/synapse_detection_v12-ens.pt"
         }
     }
 }

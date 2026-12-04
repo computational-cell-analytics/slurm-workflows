@@ -129,6 +129,15 @@ GROUPS = {
 # Model version which is used if 'synapse_version' is not a parameter of the job.
 DEFAULT_SYNAPSE_VERSION = "synapse_v3"
 
+# Detection threshold of the synapse jobs, per version part of the model key (see `version_part()`),
+# so that 'synapse_v12' and 'synapses_v12' get the same value. A version without an entry gets the
+# default of v3, which is also the default of `run_detection` in cochlea-net. v12 is the mean ensemble
+# of cochlea-net #175, whose threshold was selected on the val crops. A parameter of the same name
+# overrides the value.
+SYNAPSE_THRESHOLD_PLACEHOLDER = "synapse_threshold"
+SYNAPSE_THRESHOLDS = {"v12": "0.15"}
+DEFAULT_SYNAPSE_THRESHOLD = "0.5"
+
 # Model versions of a synapse job, which also name its jobs. The fields are the version parts of the
 # model keys, e.g. 'v3' of 'synapse_v3'.
 SYNAPSE_VERSIONS = "{synapse}_ihc_{ihc}"
@@ -302,6 +311,34 @@ def mask_parameters(
                          f"Remove it, or set '{legacy_key}' to true.")
 
     return {threshold_key: threshold, legacy_key: legacy}
+
+
+def synapse_threshold(
+    placeholder_values: dict,
+) -> str:
+    """Return the detection threshold of a synapse job, with the default of its model version.
+
+    The detection runs after the prediction array, so this check stops an invalid value before the
+    chain is queued.
+
+    Args:
+        placeholder_values: Settings and parameters of the job, with 'synapse_version'.
+
+    Returns:
+        str: The parameter `SYNAPSE_THRESHOLD_PLACEHOLDER`, else the value of `SYNAPSE_THRESHOLDS`
+            for the version, else `DEFAULT_SYNAPSE_THRESHOLD`.
+    """
+    default = SYNAPSE_THRESHOLDS.get(version_part(placeholder_values["synapse_version"]), DEFAULT_SYNAPSE_THRESHOLD)
+    threshold = str(placeholder_values.get(SYNAPSE_THRESHOLD_PLACEHOLDER, default))
+
+    try:
+        valid = 0 < float(threshold) < 1
+    except ValueError:
+        valid = False
+    if not valid:
+        raise ValueError(f"'{SYNAPSE_THRESHOLD_PLACEHOLDER}' must be a number between 0 and 1, not '{threshold}'.")
+
+    return threshold
 
 
 def step_row(
@@ -1068,6 +1105,8 @@ def prepare_step(
             placeholder_values.setdefault(f"{group.lower()}_{key}", value)
     if group is not None and f"{group.lower()}_{MASK_PLACEHOLDER}" in template_placeholders:
         placeholder_values.update(mask_parameters(placeholder_values, group.lower()))
+    if group == "synapses" and SYNAPSE_THRESHOLD_PLACEHOLDER in template_placeholders:
+        placeholder_values[SYNAPSE_THRESHOLD_PLACEHOLDER] = synapse_threshold(placeholder_values)
 
     if time_rule is not None and not time_given:
         notes.append(apply_time_rule(placeholder_values, time_rule, step_name))

@@ -231,6 +231,9 @@ The default threshold depends on the model version:
 The parameter `synapse_threshold` overrides the default, e.g. `"synapse_threshold": 0.2`.
 The dry run shows the value in the line `Placeholder values of <sbatch script>` of `detect_synapses`.
 
+`synapse_v12` is the model `synapse_detection_v12-ens.pt` of cochlea-net, the mean of three networks.
+It needs cochlea-net `25cc968` or later.
+
 ## Run a pipeline
 
 Run the deploy step in one fixed folder, e.g. `slurm_outputs/` in your work directory:

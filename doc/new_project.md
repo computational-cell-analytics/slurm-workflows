@@ -110,11 +110,12 @@ Add a deployment module if the project needs one of these:
 - a command line option of the project;
 - a check of the data before the submission;
 - an sbatch script name which differs from the template name;
-- a pipeline key of the project, e.g. a list of optional steps.
+- a pipeline key of the project, e.g. a list of optional steps;
+- independent jobs from one template, e.g. one job per stain.
 
-### The contract of the four functions
+### The contract of the five functions
 
-`slurm_workflows/deploy.py` calls four functions of the deployment module.
+`slurm_workflows/deploy.py` calls five functions of the deployment module.
 A module defines only the functions which differ from `slurm_workflows/projects/default.py`.
 The default deployment supplies the other functions.
 The docstrings of `default.py` give the full contract.
@@ -123,6 +124,7 @@ The docstrings of `default.py` give the full contract.
 |---|---|---|
 | `add_arguments(parser)` | nothing | Add the options of the project to the `argparse` parser of `deploy.py` |
 | `select_steps(definition, settings, args)` | list of step names | Select the steps of a pipeline to submit |
+| `split_job(parameters, template_file, args)` | list of dictionaries | Split a single job of `--input` into independent jobs, one per dictionary of parameters |
 | `prepare_step(settings, placeholder_values, template_file, args, definition)` | `(placeholder_values, script_name, notes, metadata)` | Add the placeholder values of one job, name its sbatch script, and give entries of its `metadata.json` |
 | `check_steps(template_files, sbatch_files)` | list of warnings | Check the sbatch scripts before the submission |
 
@@ -142,6 +144,10 @@ The arguments:
 - `metadata` is a dictionary of entries, which the deploy step adds to the `metadata.json` of the job,
   e.g. `models` of cochlea-net. The generic entries `project` and `pipeline` take precedence.
 - A warning of `check_steps()` stops `--submit`, unless `--force` is given.
+- `split_job()` gets the parameters of the parameter file. Each dictionary it returns becomes one job,
+  which the deploy step submits without a dependency on the other jobs. Each job gets its own archive
+  folder, so `prepare_step()` must give each job its own `script_name`. The default returns `[{}]`,
+  one job. A pipeline does not call `split_job()`.
 
 `deploy.py` calls `select_steps()` before it applies `--start-at`, so `--start-at` can name a step
 which the project adds.
@@ -183,7 +189,8 @@ The deploy step collects the values of one job in this order. A later source ove
 
 1. The settings file: each scalar key, and `<repo:name>` for each entry of `repositories`.
 2. The parameter file. A parameter overrides the setting of the same key.
-3. `prepare_step()` of the deployment module.
+3. For a single job of `--input`, the dictionary of the job from `split_job()`.
+4. `prepare_step()` of the deployment module.
 
 A deployment module decides for each value whether a parameter can override it.
 `placeholder_values[key] = value` always sets the value.

@@ -291,6 +291,55 @@ class DeploySubmissionTest(unittest.TestCase):
         self.assertEqual(metadata["models"], {"IHC": "IHC_v11b"})
         self.assertNotIn("pipeline", metadata)
 
+    def split_module(self, parts):
+        """A project which splits the mockup job into one job per part, each with its own script name."""
+        def split_job(parameters, template_file, args):
+            return [{"part": part} for part in parts]
+
+        def prepare_step(settings, values, template_file, args, definition=None):
+            values, script_name, notes, _ = default.prepare_step(settings, values, template_file, args, definition)
+            return values, f"{script_name}_{values['part']}", notes, {"part": values["part"]}
+
+        module = types.SimpleNamespace(**{name: getattr(default, name) for name in deploy.DEPLOYMENT_FUNCTIONS})
+        module.split_job = split_job
+        module.prepare_step = prepare_step
+        return module
+
+    def test_default_gives_one_job(self):
+        self.assertEqual(default.split_job({"a": 1}, MOCKUP_TEMPLATE, argparse.Namespace()), [{}])
+
+    def test_split_job_gives_independent_jobs(self):
+        self.deploy(self.archive_dir, module=self.split_module(["a", "b"]))
+
+        self.assertEqual(len(sbatch_calls(self.env)), 2)
+        for call in sbatch_calls(self.env):
+            self.assertIn("--hold", call)
+            self.assertNotIn("--dependency", call)
+        self.assertEqual(scontrol_calls(self.env), [f"release {FIRST_JOBID}", f"release {FIRST_JOBID + 1}"])
+        for jobid, part in enumerate(("a", "b"), start=FIRST_JOBID):
+            with self.subTest(part):
+                metadata = self.archived_metadata(f"train_{part}")
+                self.assertEqual((metadata["jobid"], metadata["part"]), (str(jobid), part))
+                self.assertNotIn("pipeline", metadata)
+
+    def test_split_jobs_with_the_same_name_raise(self):
+        module = self.split_module(["a", "b"])
+        module.prepare_step = default.prepare_step
+
+        with self.assertRaisesRegex(ValueError, "the same sbatch script"):
+            self.deploy(self.archive_dir, module=module)
+        self.assertEqual(sbatch_calls(self.env), [])
+        self.assertEqual([name for name in os.listdir(self.tmp.name) if name.endswith(".sbatch")], [])
+
+    def test_failed_split_job_removes_the_later_scripts(self):
+        submitted = [str(FIRST_JOBID)]
+        with mock.patch.object(deploy, "submit_chain", side_effect=[submitted, ValueError("stub failure")]):
+            with self.assertRaisesRegex(ValueError, f"stub failure\nThe jobs {FIRST_JOBID} of the earlier"):
+                self.deploy(self.archive_dir, module=self.split_module(["a", "b", "c"]))
+        scripts = sorted(name for name in os.listdir(self.tmp.name) if name.endswith(".sbatch"))
+        # The mock leaves the scripts of the first two jobs. The script of the third job is removed.
+        self.assertEqual([name.split("_sbatch_")[1] for name in scripts], ["train_a.sbatch", "train_b.sbatch"])
+
     def test_resumed_pipeline_names_its_start(self):
         self.deploy(self.archive_dir, MOCKUP_PIPELINE, start_at="evaluate")
 

@@ -46,6 +46,28 @@ def select_steps(
     return definition[STEPS_KEY]
 
 
+def split_job(
+    parameters: dict,
+    template_file: str,
+    args,
+) -> list:
+    """Split a single job of `-i` into independent jobs.
+
+    `deploy_jobs()` renders one sbatch script per entry. Each job is submitted on its own, without a
+    dependency, and gets its own archive folder. `prepare_step()` must give each job its own script name.
+
+    Args:
+        parameters: The parameters of the job, from the parameter file.
+        template_file: Path of the template.
+        args: `argparse.Namespace` with the generic options and the options of the project.
+
+    Returns:
+        list: One dictionary of parameters per job, which `deploy_jobs()` puts over `parameters`. The
+            default deployment returns `[{}]`, one job with the parameters as they are.
+    """
+    return [{}]
+
+
 def prepare_step(
     settings: dict,
     placeholder_values: dict,

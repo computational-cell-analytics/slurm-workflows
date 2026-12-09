@@ -89,3 +89,61 @@ python -m unittest discover -s test
 ```
 
 Run them with Python 3.6 too, before a change reaches the cluster.
+
+## Versioning
+
+slurm-workflows uses [Semantic Versioning 2.0.0](doc/semver.md). The version is `__version__` in
+`slurm_workflows/__init__.py`. `setup.py` reads it.
+Each version has a section in [CHANGELOG.md](CHANGELOG.md).
+
+### The public API
+
+The public API has these parts:
+
+- the commands and scripts, and their options
+- the keys of the settings file, of the blueprint and of the parameter file
+- the templates, placeholders and pipelines of each project: the jobs which they submit, and the names of their output
+- the layout of an archive folder and the keys of `metadata.json`
+- the project module contract, see [Create a new project](doc/new_project.md)
+
+The other Python functions of `slurm_workflows` are not part of the public API.
+
+A change in one of these paths needs a new version: `slurm_workflows/`, `scripts/`, `templates/`, `pipelines/`,
+`project_settings/` and `setup.py`. A change in another path, e.g. `doc/`, `test/` or `tools/`, does not need one.
+
+### The version increase
+
+Add a section for the new version to the top of `CHANGELOG.md`. Give it one or more headings, and give each heading
+one or more entries. The headings set the minimum increase:
+
+| Heading | Use | Increase before 1.0.0 | Increase from 1.0.0 |
+|---|---|---|---|
+| `### Breaking` | A change which is not backward compatible, e.g. a removed option or a renamed key of `metadata.json` | MINOR | MAJOR |
+| `### Added` | New functionality, e.g. a command, an option or a template | MINOR | MINOR |
+| `### Changed` | A backward compatible change of a behavior or a default, or a deprecation | MINOR | MINOR |
+| `### Fixed` | A fix of incorrect behavior, e.g. a wall time which is too short | PATCH | PATCH |
+
+```markdown
+## 0.2.0 - YYYY-MM-DD
+
+### Added
+
+- The parameter `synapse_threshold` sets the detection threshold of `detect_synapses`.
+
+### Fixed
+
+- The wall time of `apply_synapses` for mice is 00:12:00, because the v12 ensemble predicts longer.
+```
+
+Major version 0 is for initial development, so a breaking change increases only the minor version.
+Version 1.0.0 comes when the public API is stable and other users depend on it.
+
+- A pull request which changes the public API increases the version once. A direct push to `main` also needs a
+  new version.
+- Increase the version by one step, e.g. from 0.1.0 to 0.1.1, 0.2.0 or 1.0.0. A larger step than the headings need
+  is permitted.
+- Do not change the code of a version after it is on `main`. A fix gets a new version.
+- Two open pull requests both change `__version__` and `CHANGELOG.md`, so the second one gets a merge conflict.
+  Give it the next version.
+- Copy the section of `CHANGELOG.md` into the description of the pull request, see
+  `.github/pull_request_template.md`.

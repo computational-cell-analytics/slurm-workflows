@@ -1,9 +1,11 @@
 from setuptools import setup, find_packages
 
+from slurm_workflows import __version__
+
 setup(
     name="slurm_workflows",
     packages=find_packages(exclude=["test"]),
-    version="0.0.1",
+    version=__version__,
     author="Martin Schilling",
     license="MIT",
     entry_points={

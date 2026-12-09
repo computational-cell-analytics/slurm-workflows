@@ -110,6 +110,7 @@ The other Python functions of `slurm_workflows` are not part of the public API.
 
 A change in one of these paths needs a new version: `slurm_workflows/`, `scripts/`, `templates/`, `pipelines/`,
 `project_settings/` and `setup.py`. A change in another path, e.g. `doc/`, `test/` or `tools/`, does not need one.
+`API_DIRS` and `API_FILES` of `tools/check_version.py` hold the same list.
 
 ### The version increase
 
@@ -147,3 +148,18 @@ Version 1.0.0 comes when the public API is stable and other users depend on it.
   Give it the next version.
 - Copy the section of `CHANGELOG.md` into the description of the pull request, see
   `.github/pull_request_template.md`.
+
+### The version check
+
+GitHub Actions runs `tools/check_version.py` for each pull request and each push to `main`. Run it before you open a
+pull request:
+
+```bash
+git fetch
+python tools/check_version.py
+```
+
+The tool compares the working tree with `origin/main`. Use `--base` for another commit.
+
+A pull request to `main` needs the status check `check_version`. For a direct push to `main`, the check runs after
+the push, so run the tool before the push.

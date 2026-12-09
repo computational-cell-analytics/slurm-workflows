@@ -12,3 +12,4 @@ The headings of a section set the minimum version increase, see [Versioning](CON
 - This changelog. The changes before 0.1.0 are in the pull requests #1 to #37.
 - `tools/check_version.py` checks the version increase in GitHub Actions, for each pull request and each push to
   `main`.
+- `metadata.json` records `slurm_workflows_version`, the version which submitted the job.

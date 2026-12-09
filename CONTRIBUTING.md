@@ -93,7 +93,7 @@ Run them with Python 3.6 too, before a change reaches the cluster.
 ## Versioning
 
 slurm-workflows uses [Semantic Versioning 2.0.0](doc/semver.md). The version is `__version__` in
-`slurm_workflows/__init__.py`. `setup.py` reads it.
+`slurm_workflows/__init__.py`. `setup.py` reads it, and `metadata.json` records it as `slurm_workflows_version`.
 Each version has a section in [CHANGELOG.md](CHANGELOG.md).
 
 ### The public API

@@ -122,7 +122,8 @@ def main_write_metadata():
                         help="JobID of the efficiency report. Default: the last JobID of log.txt.")
     parser.add_argument("-r", "--repository-file", type=str, default=None,
                         help="File of the git repositories to track. Each line holds a name and a path, "
-                             "separated by whitespace, e.g. a tab. Without -s and -r, the recorded hashes stay.")
+                             "separated by whitespace, e.g. a tab. Without -s and -r, the recorded hashes "
+                             "and version stay.")
     parser.add_argument("-s", "--settings", type=str, default=None,
                         help="Settings file of the project, which names the HPC user and the git "
                              "repositories to track.")

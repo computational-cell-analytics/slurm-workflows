@@ -61,6 +61,7 @@ The keys are lower case with underscores.
 | `jobid` | `log.txt` | The latest JobID |
 | `reportseff` | `reportseff` | One entry per job or array task: `jobid`, `state`, `elapsed`, `time_eff`, `cpu_eff`, `mem_eff`. A task of an array which never started has a JobID such as `<jobid>_[9]`. An entry with the state `UNTRACKED` also has `last_state`, see update_metadata.py |
 | `repositories` | `git` | One entry per repository: `repo_name`, `repo_version` (the git hash), `status` (`clean`, `untracked` or `dirty`) |
+| `slurm_workflows_version` | `slurm_workflows/__init__.py` | The version of slurm-workflows which submitted the job, see [CHANGELOG.md](../CHANGELOG.md). It changes together with the git hash of slurm-workflows. Archives from before version 0.1.0 do not have this key |
 | `environment_hash` | `environment.yml`, `pip_freeze.txt` | The sha256 hash of the package list: the dependencies of `environment.yml` and `pip_freeze.txt`. Jobs with the same packages have the same hash, also in a renamed or cloned environment |
 | `project` | Deploy step | The project, e.g. `cochlea-net` |
 | `cochlea` | Deploy step | cochlea-net only: the full name of the cochlea, e.g. `M_AMD_000137_L`. The name of the archive folder holds only a short form, e.g. `MAMD137L` |
@@ -259,7 +260,7 @@ mkdir my_archive
    The repository file gives more repositories.
    Each line holds a name and a path, separated by whitespace, e.g. a tab.
    With `--settings` or `--repository-file`, the archive records the git hash of these repositories and of
-   slurm-workflows. Without both, the recorded hashes stay.
+   slurm-workflows, and the version of slurm-workflows. Without both, the recorded hashes and version stay.
 
 ## Older archives
 

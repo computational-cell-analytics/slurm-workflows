@@ -1,0 +1,65 @@
+#!/bin/bash
+#SBATCH --job-name=<job_name>
+#SBATCH -t <time>
+#SBATCH --mail-user=<user_address>
+#SBATCH --mail-type=FAIL
+
+#SBATCH -p standard96s:shared
+#SBATCH -A <account_name>
+# The S3 reads limit the job: 2 cores ran at about 30 % CPU efficiency.
+#SBATCH -c 2
+#SBATCH --mem <mem>
+#SBATCH --constraint=inet       # the image data, the segmentation and its table are read from the S3 bucket
+
+# Print the exit code for the archive, see doc/new_template.md.
+trap 'exit 143' TERM
+trap 'echo "Exit code of the job: $?"' EXIT
+
+source ~/.bashrc
+micromamba activate <cochlea-net_environment>
+
+echo "Current node: ${SLURM_NODELIST}"
+
+# The table and the background mask of the stain. A later run reads the background mask again. The
+# names are those of the tables in the S3 bucket, with '-' for '_', e.g.
+# Vglut3_IHC-v11_object-measures-bg-mask.tsv.
+TABLE_FOLDER=<data_dir>/predictions/<cochlea>/<prediction_dir>/object_measures
+OUTPUT_TABLE="$TABLE_FOLDER"/<measure_name>_object-measures-bg-mask.tsv
+MASK_CACHE="$TABLE_FOLDER"/<measure_name>_bg-mask.zarr
+EXISTING_OUTPUT=<data_dir>/predictions/<cochlea>/<prediction_dir>/object_measures/<measure_name>_object-measures-bg-mask.tsv
+
+# The check before the submission reads the rclone remote from this variable.
+S3_REMOTE=<s3_remote>
+
+# Paths in the S3 bucket. The deploy step gives one job per stain of the parameter 'measure_stains'.
+SEG_PATH=<cochlea>/images/ome-zarr/<prediction_dir>.ome.zarr
+TABLE_PATH=<cochlea>/tables/<prediction_dir>/default.tsv
+IMAGE_PATH=<cochlea>/images/ome-zarr/<measure_stain>.ome.zarr
+
+echo "Segmentation: ${SEG_PATH}"
+echo "Stain: <measure_stain>"
+echo "Output table: ${OUTPUT_TABLE}"
+
+module load rclone
+
+# Verify the input of the job. The background mask reads the whole volume before the table, so
+# without this check a missing table stops the job only after about an hour.
+for path in "$TABLE_PATH" "$SEG_PATH" "$IMAGE_PATH" ; do
+	if [ -z "$(rclone lsf "$S3_REMOTE"/"$path" 2> /dev/null)" ] ; then
+		echo "Missing input of the job: $S3_REMOTE/$path"
+		exit 1
+	fi
+done
+
+mkdir -p "$TABLE_FOLDER" || exit 1
+
+# '--all_instances' measures every instance of the table, not only component 1. The analysis selects
+# the components with the column 'component_labels' of default.tsv, so a new component labeling needs
+# no new measurement. '--force' computes a table of an earlier run again. The deploy step warns about
+# such a table, see EXISTING_OUTPUT.
+flamingo_tools.object_measures --s3 -i "$IMAGE_PATH" --seg_path "$SEG_PATH" --seg_table "$TABLE_PATH" \
+	-o "$OUTPUT_TABLE" --bg_mask --bg_cache_paths "$MASK_CACHE" --all_instances --force || exit 1
+
+# The table goes next to the default.tsv of the segmentation. The dataset.json does not change.
+rclone copyto "$OUTPUT_TABLE" "$S3_REMOTE"/<cochlea>/tables/<prediction_dir>/"${OUTPUT_TABLE##*/}" || exit 1
+echo "Uploaded ${OUTPUT_TABLE##*/} to <cochlea>/tables/<prediction_dir>"

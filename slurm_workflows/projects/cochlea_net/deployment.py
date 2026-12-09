@@ -90,6 +90,19 @@ REGISTER_STEP = "register_stitching"
 # name the converted data '<converted_name>'.
 STITCHING_STEPS = (CONVERSION_STEP, REGISTER_STEP)
 
+# Parameter of the object measures: the stains to measure, one job each, see `split_job()`. Default: the
+# stain of the group.
+MEASURE_STAINS_KEY = "measure_stains"
+
+# The stain of one object measures job: the override of `split_job()`, a placeholder and an entry of
+# metadata.json. A template with this placeholder gets one job per stain of `MEASURE_STAINS_KEY`, and the
+# stain in its names.
+MEASURE_STAIN_KEY = "measure_stain"
+
+# Placeholder of the object measures: the start of the file names of the job, with '-' for '_', e.g.
+# 'Otof_IHC-v11' for the table 'Otof_IHC-v11_object-measures-bg-mask.tsv'.
+MEASURE_NAME_PLACEHOLDER = "measure_name"
+
 # Parameter of the registration: the number of tile rows of the grid. The data does not give it.
 GRID_ROWS_KEY = "grid_rows"
 
@@ -937,6 +950,43 @@ def check_register_values(
     return int(rows)
 
 
+def split_job(
+    parameters: dict,
+    template_file: str,
+    args,
+) -> list:
+    """Return one job for each stain of 'measure_stains' if the template has the placeholder 'measure_stain'.
+
+    The stains of the object measures share no data: each stain computes its own background mask and
+    reads the segmentation again. So separate jobs cost the same core-hours, but each job waits and
+    runs for one stain only, and gets its own archive folder.
+
+    Args:
+        parameters: The parameters of the job.
+        template_file: Path of the template.
+        args: Parsed command line options.
+
+    Returns:
+        list: `{"measure_stain": <stain>}` for each stain of 'measure_stains'. `[{}]` for another template,
+            or without 'measure_stains', so that a parameter file with the key also serves other jobs.
+    """
+    if MEASURE_STAINS_KEY not in parameters:
+        return [{}]
+    with open(template_file, "r") as myfile:
+        if MEASURE_STAIN_KEY not in placeholders_in(myfile.read()):
+            return [{}]
+
+    stains = parameters[MEASURE_STAINS_KEY]
+    # A stain enters file names and paths of the job.
+    valid = (isinstance(stains, list) and stains and
+             all(isinstance(stain, str) and re.fullmatch(r"[\w.-]+", stain) for stain in stains) and
+             len(set(stains)) == len(stains))
+    if not valid:
+        raise ValueError(f"The parameter '{MEASURE_STAINS_KEY}' must be a list of different stain names, e.g. "
+                         f"[\"Vglut3\", \"Otof\"], not {stains!r}.")
+    return [{MEASURE_STAIN_KEY: stain} for stain in stains]
+
+
 def prepare_step(
     settings: dict,
     placeholder_values: dict,
@@ -964,8 +1014,9 @@ def prepare_step(
             dict - the placeholder values
             str  - the name of the sbatch script, without the date and the extension
             list - notes, which deploy prints after the warnings
-            dict - entries of metadata.json: 'cochlea', and for a job with a group 'stains' with
-                   `job_stains()` and 'models' with `job_models()`
+            dict - entries of metadata.json: 'cochlea', for a job with a group 'stains' with
+                   `job_stains()` and 'models' with `job_models()`, and for the object measures
+                   'measure_stain'
     """
     notes = []
 
@@ -1111,12 +1162,25 @@ def prepare_step(
     if time_rule is not None and not time_given:
         notes.append(apply_time_rule(placeholder_values, time_rule, step_name))
 
+    measure_stain = None
+    if MEASURE_STAIN_KEY in template_placeholders:
+        if group is None:
+            raise ValueError(f"The template {template_name} measures a stain on the segmentation of a group. "
+                             "Give the group in its row of the steps file, or with --group.")
+        if MEASURE_STAIN_KEY not in placeholder_values and MEASURE_STAINS_KEY in placeholder_values:
+            raise ValueError(f"'{MEASURE_STAINS_KEY}' gives one job per stain only for a single job of -i, "
+                             "not for a step of a pipeline.")
+        measure_stain = placeholder_values.setdefault(MEASURE_STAIN_KEY, placeholder_values["stain"])
+        placeholder_values[MEASURE_NAME_PLACEHOLDER] = "_".join(
+            name.replace("_", "-") for name in (measure_stain, placeholder_values["prediction_dir"]))
+
     # The group enters the name of a template which serves more than one group. A stain which is not
     # the default of the group and the model version enter the names of every job with a group. So
     # the runs of two groups, two stains or two model versions do not share an archive folder. The
-    # Slurm job name is the same name with '-', so it names the same parts.
+    # object measures add the measured stain, so each job of `split_job()` gets its own archive folder.
+    # The Slurm job name is the same name with '-', so it names the same parts.
     name_parts = [part for part in (job_stain(group, placeholder_values.get("stain")),
-                                    job_version(group, placeholder_values)) if part]
+                                    job_version(group, placeholder_values), measure_stain) if part]
 
     script_str = step_name
     if pipeline_group is not None and step_group is None:
@@ -1127,6 +1191,8 @@ def prepare_step(
     metadata = {"cochlea": cochlea}
     if group is not None:
         metadata.update(stains=job_stains(group, placeholder_values), models=job_models(group, placeholder_values))
+    if measure_stain is not None:
+        metadata[MEASURE_STAIN_KEY] = measure_stain
 
     return placeholder_values, f"{script_str}_{short_cochlea_name(cochlea)}", notes, metadata
 

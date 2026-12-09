@@ -1,0 +1,23 @@
+name: version
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  # The job name is the name of the required status check in the ruleset of main.
+  check_version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      # A pull request compares with its target branch, a push to main with the commit before the push.
+      - name: Check the version increase
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+        run: python3 tools/check_version.py --base "$BASE"

@@ -68,6 +68,7 @@ Each command prints its options with `-h`.
 | `doc/` | The guides, see [Reading order](#reading-order) |
 | `mockup_example/` | Every file of a mockup project, from the template to the archive |
 | `test/` | The unit tests |
+| `tools/` | Development tools which are not part of the public API, e.g. the version check |
 
 ## Glossary
 
@@ -102,3 +103,4 @@ python -m unittest discover -s test
 ```
 
 GitHub Actions runs flake8 and the tests with Python 3.6 and 3.14 for every pull request and every push to `main`.
+It also checks the version increase, see [Versioning](CONTRIBUTING.md#versioning) and [CHANGELOG.md](CHANGELOG.md).

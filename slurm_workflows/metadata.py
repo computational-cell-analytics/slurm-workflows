@@ -10,6 +10,7 @@ import os
 import shutil
 from typing import List, Optional
 
+from slurm_workflows import __version__
 from slurm_workflows.repositories import add_repository_status
 from slurm_workflows.settings import USER_SETTINGS, load_settings
 from slurm_workflows.slurm import reportseff_from_jobid, add_sbatch_parameters
@@ -238,7 +239,8 @@ def write_job_metadata(
         input_dir: Archive folder.
         output_file: Metadata file. Default: `<input_dir>/metadata.json`.
         jobid: JobID, or None for the last JobID of `log.txt`.
-        repositories: Names and paths of the git repositories to track, or None.
+        repositories: Names and paths of the git repositories to track, or None. With repositories, the metadata
+            also records `slurm_workflows_version`.
         overwrite: Replace an existing `metadata.json`.
         settings_file: Settings file of the project, which names the HPC user.
         metadata: Entries to add, e.g. the project of the job, or None.
@@ -259,10 +261,11 @@ def write_job_metadata(
     add_user(metadict, settings_file)
     add_sbatch_parameters(metadict, sbatch_file)
     reportseff_from_jobid(log_file, metadict=metadict, jobid=jobid)
-    # A resubmission can run on a newer commit, so an existing file gets the new hashes too.
-    # Without repositories, e.g. of a missing repository file, the recorded hashes stay.
+    # A resubmission can run on a newer commit, so an existing file gets the new hashes and version too.
+    # Without repositories, e.g. of a missing repository file, the recorded hashes and version stay.
     if repositories:
         add_repository_status(metadict, repositories)
+        metadict["slurm_workflows_version"] = __version__
     if metadata is not None:
         metadict.update(metadata)
 

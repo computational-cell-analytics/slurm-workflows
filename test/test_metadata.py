@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from slurm_workflows import __version__
 from slurm_workflows.metadata import archive_folders, init_metadict, read_metadata, write_metadata
 from slurm_workflows.repositories import get_repository_status, job_repositories
 from slurm_workflows.slurm import jobids_from_log, reportseff_from_jobid, add_sbatch_parameters
@@ -289,15 +290,28 @@ class WriteMetadataTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.metadata()["repositories"][0]["repo_version"], self.git(repository, "rev-parse", "HEAD"))
 
-    def test_without_repositories_keeps_git_hash(self):
+    def test_repositories_record_version(self):
+        env = stub_env(self.tmp.name)
+        repository_file = write_file(os.path.join(self.tmp.name, "repositories.txt"), f"tool\t{self.repository()}\n")
+
+        result = run([sys.executable, WRITE_METADATA, "-r", repository_file, self.archived], env=env)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.metadata()["slurm_workflows_version"], __version__)
+
+    def test_without_repositories_keeps_git_hash_and_version(self):
         env = stub_env(self.tmp.name)
         repository_file = write_file(os.path.join(self.tmp.name, "repositories.txt"), f"tool\t{self.repository()}\n")
         run([sys.executable, WRITE_METADATA, "-r", repository_file, self.archived], env=env)
+        metadict = read_metadata(self.metadata_file)
+        metadict["slurm_workflows_version"] = "0.0.1"
+        write_metadata(metadict, self.metadata_file)
 
         result = run([sys.executable, WRITE_METADATA, self.archived], env=env)
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.metadata()["repositories"][0]["repo_name"], "tool")
+        self.assertEqual(self.metadata()["slurm_workflows_version"], "0.0.1")
 
 
 class RepositoriesTest(unittest.TestCase):

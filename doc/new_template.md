@@ -175,6 +175,14 @@ Call it as `remove_tree "$path" || exit 1`.
 The output gives the time of each removal, which helps to set the time limit of the job.
 A test checks that every template which calls `rm` has this block and calls `rm` nowhere else.
 
+### Pipelines at the same time
+
+The pipelines of several datasets run at the same time and share files, e.g. a MoBIE project.
+A job writes only the files of its own dataset and step.
+Do not run a command which rewrites the files of every dataset, e.g. `mobie.add_remote_metadata`.
+A job which reads a shared file must expect that another job writes the file at the same time.
+A test checks that the cochlea-net transfer jobs only read the local MoBIE project.
+
 ## 7. Name the template
 
 The template name gives the names of the sbatch script and of the archive folder:

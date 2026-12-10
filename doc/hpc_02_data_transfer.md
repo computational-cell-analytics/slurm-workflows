@@ -155,8 +155,16 @@ The options take the values of the settings file: `--mobie-project` is `mobie_pr
 ```bash
 module load rclone
 python /path/to/slurm-workflows/scripts/add_s3_dataset.py --mobie-project /path/to/mobie_project \
-    --s3-remote cochlea-lightsheet:cochlea-lightsheet --dataset <dataset> --source <source> [<source> ...]
+    --s3-remote cochlea-lightsheet:cochlea-lightsheet --service-endpoint https://s3.fs.gwdg.de \
+    --dataset <dataset> --source <source> [<source> ...]
 ```
+
+MoBIE reads the image data of the S3 project from the `s3Address` of a source.
+The script gives the S3 copy of each source with OME-Zarr data an `ome.zarr.s3` entry with the address `<service_endpoint>/<bucket>/<dataset>/<relativePath>`, as `mobie.add_remote_metadata` does.
+In the S3 copy of a view, an image with the upper contrast limit 65535, the default of `mobie` for 16 bit data, gets the upper limit 1400.
+The script only reads the local `dataset.json`, so the transfer jobs of parallel pipelines can run at the same time.
+Do not run `mobie.add_remote_metadata` on the project.
+It rewrites the `dataset.json` of every dataset, and a transfer job which reads one of these files at the same time fails.
 
 The script copies the S3 file to `<mobie_project>/tmp_<JobID>_<file name>` and adds the entries. Outside of a Slurm job, the copy is `tmp_<file name>`. Before the upload, it reads the S3 file again. If another job changed the S3 file in the meantime, it uploads nothing. Then it removes the copy. The local MoBIE project does not change. After the upload, the script prints a warning for each mismatch between the S3 `dataset.json` and the data in the bucket.
 
@@ -205,12 +213,12 @@ python /path/to/slurm-workflows/scripts/add_s3_dataset.py --mobie-project /path/
 | `-p`, `--mobie-project` | `mobie_project` | Root of the local MoBIE project. It holds the temporary copy `tmp_<JobID>_<file name>` of each upload, or `tmp_<file name>` outside of a Slurm job. Needed for `--dataset` and `--generate` |
 | `-r`, `--s3-remote` | `s3_remote` | rclone remote and bucket, in the form `remote:bucket`. Not needed for `--generate local` |
 | `-d`, `--dataset` | - | Add this dataset to the S3 `project.json` |
-| `-s`, `--source` | - | With `--dataset`: copy these sources and their views from the local `dataset.json` into the S3 `dataset.json` first. A source of the same name is replaced |
+| `-s`, `--source` | - | With `--dataset`: copy these sources and their views from the local `dataset.json` into the S3 `dataset.json` first. A source of the same name is replaced. The copy of a source with OME-Zarr data gets its `s3Address`. The copy of an image view gets the upper contrast limit 1400, not 65535. Needs `--service-endpoint` |
 | `--generate s3` | - | Set the dataset list of the S3 `project.json` to the dataset folders of the bucket. Instead of `--dataset` |
 | `--generate local` | - | Set the dataset list of `<mobie_project>/project.json` to the local dataset folders. No upload. Instead of `--dataset` |
 | `--check` | - | Print each mismatch between the `dataset.json` and the data folders of every dataset in the bucket. Read only. Instead of `--dataset` |
 | `--repair` | - | With `--dataset`: add a source to the S3 `dataset.json` for each data folder which no source lists. Needs `--service-endpoint` |
-| `-e`, `--service-endpoint` | `service_endpoint` | URL of the S3 service, for the `s3Address` of a repaired source |
+| `-e`, `--service-endpoint` | `service_endpoint` | URL of the S3 service, for the `s3Address` of a copied or a repaired source. Needed for `--source` and `--repair` |
 | `--default-view` | - | With `--repair`: the source whose view becomes the default view |
 | `-o`, `--output` | - | With `--repair`: write the result to this file and upload nothing |
 

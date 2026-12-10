@@ -8,16 +8,23 @@ datasets and the sources of every local MoBIE project, so a local file must not 
 MoBIE names the viewer and its data format. `mobie` names the Python package of mobie-utils-python,
 which writes the data of a MoBIE project.
 """
+import copy
 import csv
 import io
 import json
 import os
+import posixpath
 import re
 import shutil
 import subprocess
+import time
 from typing import Optional
 
 PROJECT_FILE = "project.json"
+
+# Reads of a JSON file, and the delay between them in seconds, see `read_json()`.
+READ_ATTEMPTS = 5
+READ_DELAY = 2
 
 # A dataset is a top-level folder of the project which holds this file.
 DATASET_FILE = "dataset.json"
@@ -29,8 +36,11 @@ OME_ZARR = ".ome.zarr"
 TABLE_FILE = "default.tsv"
 
 # Contrast limits of a rebuilt image source, by the byte size of its unsigned dtype. 1400 replaces
-# the uint16 maximum 65535, as 'mobie_transfer_dataset' does.
+# the uint16 maximum 65535, as `with_contrast_limits()` does.
 CONTRAST_LIMITS = {1: [0, 255], 2: [0, 1400]}
+
+# `mobie` gives a uint16 image the contrast limits [0, 65535], so the image looks dark.
+UINT16_MAX = 65535
 
 # Display and menu of the view which `mobie` creates for a new source.
 DISPLAYS = {"image": "imageDisplay", "segmentation": "segmentationDisplay", "spots": "spotDisplay"}
@@ -71,17 +81,44 @@ def rclone(
 def read_json(
     path: str,
 ) -> dict:
-    with open(path, "r") as myfile:
-        return json.load(myfile)
+    """Read a JSON file, which a `mobie` job of a parallel pipeline can write at the same time.
+
+    `mobie` writes a metadata file in place, so a read during the write gives an empty or a
+    truncated file. The write takes milliseconds, so the file is read again after `READ_DELAY`.
+
+    Args:
+        path: Path of the file.
+
+    Returns:
+        dict: The content.
+
+    Raises:
+        ValueError: If the file holds no valid JSON after `READ_ATTEMPTS` reads.
+    """
+    for attempt in range(1, READ_ATTEMPTS + 1):
+        try:
+            with open(path, "r") as myfile:
+                return json.load(myfile)
+        except ValueError as exc:
+            if attempt == READ_ATTEMPTS:
+                raise ValueError(f"{path} holds no valid JSON after {READ_ATTEMPTS} reads: {exc}")
+            time.sleep(READ_DELAY)
 
 
 def write_json(
     path: str,
     content: dict,
 ) -> None:
-    # Same format as 'write_metadata' of `mobie`, so that a file changes only by its content.
-    with open(path, "w") as myfile:
-        json.dump(content, myfile, indent=2, sort_keys=True)
+    # Same format as 'write_metadata' of `mobie`, so that a file changes only by its content. The
+    # rename replaces the file at once, so a job which reads it never sees a part of it.
+    tmp_path = f"{path}.{os.getpid()}.tmp"
+    try:
+        with open(tmp_path, "w") as myfile:
+            json.dump(content, myfile, indent=2, sort_keys=True)
+        os.replace(tmp_path, path)
+    finally:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
 
 
 def set_datasets(
@@ -413,23 +450,103 @@ def check_s3_datasets(
     print(f"{mismatches} of {len(datasets)} datasets have a mismatch.")
 
 
+def s3_address(
+    s3_remote: str,
+    service_endpoint: str,
+    dataset: str,
+    path: str,
+) -> str:
+    """Return the address from which MoBIE reads the OME-Zarr data of a source in the S3 bucket.
+
+    The rule is the same as in 'mobie.add_remote_metadata'.
+
+    Args:
+        s3_remote: rclone remote and bucket, in the form 'remote:bucket'.
+        service_endpoint: URL of the S3 service, e.g. 'https://s3.fs.gwdg.de'.
+        dataset: Name of the dataset.
+        path: The OME-Zarr folder, relative to the dataset folder.
+
+    Returns:
+        str: The address, e.g. 'https://s3.fs.gwdg.de/bucket/<dataset>/images/ome-zarr/PV.ome.zarr'.
+    """
+    bucket_path = s3_remote.split(":", 1)[1]
+    return f"{service_endpoint.rstrip('/')}/{bucket_path}/{posixpath.normpath(f'{dataset}/{path}')}"
+
+
+def with_s3_address(
+    entry: dict,
+    s3_remote: str,
+    service_endpoint: str,
+    dataset: str,
+) -> dict:
+    """Return a copy of a source entry, in which the OME-Zarr data also has its address in the S3 bucket.
+
+    The 'ome.zarr.s3' entry comes from the 'relativePath' of the 'ome.zarr' entry and replaces an
+    existing one, as in 'mobie.add_remote_metadata'. An entry without 'ome.zarr' data, e.g. a spot
+    source, does not change.
+
+    Args:
+        entry: Entry of the source in the 'sources' of a `dataset.json`.
+        s3_remote: rclone remote and bucket, in the form 'remote:bucket'.
+        service_endpoint: URL of the S3 service, e.g. 'https://s3.fs.gwdg.de'.
+        dataset: Name of the dataset.
+
+    Returns:
+        dict: The new entry.
+    """
+    new_entry = copy.deepcopy(entry)
+    image_data = next(iter(new_entry.values()), {}).get("imageData", {})
+    storage = image_data.get("ome.zarr")
+    if storage is not None:
+        s3_storage = {"s3Address": s3_address(s3_remote, service_endpoint, dataset, storage["relativePath"])}
+        if "channel" in storage:
+            s3_storage["channel"] = storage["channel"]
+        image_data["ome.zarr.s3"] = s3_storage
+    return new_entry
+
+
+def with_contrast_limits(
+    view: dict,
+) -> dict:
+    """Return a copy of a view, in which an image display has the upper contrast limit 1400, not 65535.
+
+    Args:
+        view: Entry of the view in the 'views' of a `dataset.json`.
+
+    Returns:
+        dict: The new view.
+    """
+    new_view = copy.deepcopy(view)
+    for display in new_view.get("sourceDisplays", []):
+        limits = display.get(DISPLAYS["image"], {}).get("contrastLimits")
+        if limits and limits[-1] == UINT16_MAX:
+            limits[-1] = CONTRAST_LIMITS[2][1]
+    return new_view
+
+
 def add_s3_sources(
     mobie_project: str,
     s3_remote: str,
     dataset: str,
     names: list,
+    service_endpoint: str,
 ) -> None:
     """Copy sources of the local `dataset.json` into the `dataset.json` of the S3 bucket.
 
-    Only the named sources and their views are copied. They replace a source of the same name. If
-    the bucket holds no `dataset.json` yet, the new file also gets the default view of the local
-    file. Afterwards, each mismatch between the S3 file and the data in the bucket is printed.
+    Only the named sources and their views are copied. They replace a source of the same name. The
+    copy of a source with OME-Zarr data gets the address of the data in the bucket, see
+    `with_s3_address()`. The copy of a view gets the contrast limits of `with_contrast_limits()`.
+    The local `dataset.json` does not change, so that the jobs of parallel pipelines can run at the
+    same time. If the bucket holds no `dataset.json` yet, the new file also gets the default view of
+    the local file. Afterwards, each mismatch between the S3 file and the data in the bucket is
+    printed.
 
     Args:
         mobie_project: Root of the local MoBIE project.
         s3_remote: rclone remote and bucket, in the form 'remote:bucket'.
         dataset: Name of the dataset.
         names: Names of the sources to copy.
+        service_endpoint: URL of the S3 service, e.g. 'https://s3.fs.gwdg.de'.
     """
     local = read_json(os.path.join(mobie_project, dataset, DATASET_FILE))
     missing = [name for name in names if name not in local["sources"]]
@@ -438,14 +555,15 @@ def add_s3_sources(
 
     def change(remote):
         if remote is None:
-            default = {"default": local["views"]["default"]} if "default" in local["views"] else {}
+            local_default = local["views"].get("default")
+            default = {} if local_default is None else {"default": with_contrast_limits(local_default)}
             remote = dict(local, sources={}, views=default)
         sources = dict(remote["sources"])
         views = dict(remote["views"])
         for name in names:
-            sources[name] = local["sources"][name]
+            sources[name] = with_s3_address(local["sources"][name], s3_remote, service_endpoint, dataset)
             if name in local["views"]:
-                views[name] = local["views"][name]
+                views[name] = with_contrast_limits(local["views"][name])
         return dict(remote, sources=sources, views=views)
 
     before, after = update_s3_json(mobie_project, f"{s3_remote}/{dataset}/{DATASET_FILE}", change,
@@ -534,9 +652,8 @@ def rebuild_source(
                            "tableData": table_data, "unit": "micrometer"}}
         return entry, default_view("spots", name)
 
-    bucket_path = s3_remote.split(":", 1)[1]
     image_data = {"ome.zarr": {"relativePath": image_path},
-                  "ome.zarr.s3": {"s3Address": f"{service_endpoint.rstrip('/')}/{bucket_path}/{dataset}/{image_path}"}}
+                  "ome.zarr.s3": {"s3Address": s3_address(s3_remote, service_endpoint, dataset, image_path)}}
 
     if columns:
         if "label_id" not in columns:

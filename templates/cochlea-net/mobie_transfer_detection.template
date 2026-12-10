@@ -35,8 +35,6 @@ for path in "$INPUT" "$DATASET_FILE" ; do
 	fi
 done
 
-# A spot source holds no image data in the bucket, so it needs no remote metadata. Adding it would
-# rewrite the dataset.json of every dataset of the project.
 module load rclone
 rclone copyto "$INPUT" "$S3_REMOTE"/<cochlea>/tables/<synapse_ihc_prediction>/default.tsv || exit 1
 
@@ -44,4 +42,4 @@ rclone copyto "$INPUT" "$S3_REMOTE"/<cochlea>/tables/<synapse_ihc_prediction>/de
 # must not replace it, so only this spot source is added. dataset.json comes last, so that the
 # bucket lists the source only after its table is complete.
 python <repo:slurm-workflows>/scripts/add_s3_dataset.py -p "$MOBIE_PROJECT" -r "$S3_REMOTE" -d <cochlea> \
-	--source <synapse_ihc_prediction>
+	-e <service_endpoint> --source <synapse_ihc_prediction>

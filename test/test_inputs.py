@@ -760,8 +760,8 @@ class ObjectMeasuresTest(unittest.TestCase):
         return jobs
 
     def test_stain_of_the_group(self):
-        for group, version, stain, time in (("IHC", "IHC_v11", "Vglut3", "04:00:00"),
-                                            ("SGN", "SGN_v3", "PV", "08:00:00")):
+        for group, version, stain, time in (("IHC", "IHC_v11", "Vglut3", "02:00:00"),
+                                            ("SGN", "SGN_v3", "PV", "04:00:00")):
             with self.subTest(group):
                 [(values, script_name, notes, metadata, text)] = self.render(
                     group, **{f"{group.lower()}_version": version})
@@ -787,7 +787,7 @@ class ObjectMeasuresTest(unittest.TestCase):
         for (values, _, notes, metadata, text), stain in zip(jobs, ["Vglut3", "Otof"]):
             with self.subTest(stain):
                 # The time limit of the steps file is for one stain.
-                self.assertEqual((metadata["measure_stain"], values["time"], notes), (stain, "04:00:00", []))
+                self.assertEqual((metadata["measure_stain"], values["time"], notes), (stain, "02:00:00", []))
                 self.assertIn(f"IMAGE_PATH=M_AMD_000127_R/images/ome-zarr/{stain}.ome.zarr\n", text)
                 self.assertIn(f'OUTPUT_TABLE="$TABLE_FOLDER"/{stain}_IHC-v11_object-measures-bg-mask.tsv\n', text)
 

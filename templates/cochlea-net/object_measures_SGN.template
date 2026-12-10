@@ -6,7 +6,7 @@
 
 #SBATCH -p standard96s:shared
 #SBATCH -A <account_name>
-# The S3 reads limit the job: 2 cores ran at about 30 % CPU efficiency.
+# The S3 reads limit the job: 2 cores ran at 60-67 % CPU efficiency.
 #SBATCH -c 2
 #SBATCH --mem <mem>
 #SBATCH --constraint=inet       # the image data, the segmentation and its table are read from the S3 bucket

@@ -16,6 +16,9 @@ SETTINGS_DIR = os.path.join(REPOSITORY_DIR, "project_settings")
 # Both keys must be present, and both may be blank.
 USER_SETTINGS = ("academic_id", "hpc_user")
 
+# Keys which the generic code reads with a default. `slurm_wf.info` gives a note, not a warning, if one is missing.
+OPTIONAL_SETTINGS = ("archive_dir", "untracked_files_dirty")
+
 
 def project_settings_file(
     project: str,
@@ -43,6 +46,20 @@ def blueprint_settings_file(
         str: Path of the blueprint settings file.
     """
     return os.path.join(SETTINGS_DIR, f"{project}.blueprint.json")
+
+
+def checks_file(
+    project: str,
+) -> str:
+    """Return the checks file of a project, which is tracked by git. `slurm_wf.info` reads it.
+
+    Args:
+        project: Name of the project.
+
+    Returns:
+        str: Path of the checks file.
+    """
+    return os.path.join(SETTINGS_DIR, f"{project}.checks.json")
 
 
 def load_settings(

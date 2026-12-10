@@ -26,3 +26,4 @@ jobs:
           slurm_wf.summary -h
           slurm_wf.submit -h
           slurm_wf.archive -h
+          slurm_wf.info -h

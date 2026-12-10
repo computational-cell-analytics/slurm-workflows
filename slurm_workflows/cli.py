@@ -11,13 +11,14 @@ import sys
 from datetime import datetime
 
 from slurm_workflows.deploy import deploy_jobs, project_module
+from slurm_workflows.info import plural, print_info
 from slurm_workflows.metadata import write_job_metadata
 from slurm_workflows.pipelines import pipeline_names, resolve_pipeline
 from slurm_workflows.repositories import check_dirty, job_repositories
 from slurm_workflows.settings import load_settings
 from slurm_workflows.submission import archive_job, archive_submitted_job, cancel_jobs, release_job, submit
 from slurm_workflows.summary import summarize
-from slurm_workflows.templates import project_of_template
+from slurm_workflows.templates import project_names, project_of_template
 from slurm_workflows.update import update_archive
 
 
@@ -284,3 +285,32 @@ def main_archive():
                     args.move)
     except (OSError, ValueError) as exc:
         sys.exit(str(exc))
+
+
+def main_info():
+    parser = argparse.ArgumentParser(
+        description="Print the version of slurm-workflows and check the setup: the clone, the commands of the "
+        "cluster, and for each project the settings file, the paths, the git repositories, the micromamba "
+        "environments, the modules, the rclone remotes and the servers. The templates of a project give its "
+        "environments and modules. The optional file project_settings/<project>.checks.json adds the other "
+        "requirements. The command exits with status 1 if a check gives an error.")
+
+    parser.add_argument("-p", "--project", type=str, choices=project_names(), default=None,
+                        help="Check only this project. Default: every project.")
+    parser.add_argument("-s", "--settings", type=str, default=None,
+                        help="Settings file of the project. Needs -p. Default: project_settings/<project>.json")
+    parser.add_argument("--no-network", dest="network", action="store_false",
+                        help="Skip the checks which need the network: the fetch of origin/main, the listing of "
+                             "the S3 buckets and the servers.")
+    args = parser.parse_args()
+
+    if args.settings is not None and args.project is None:
+        parser.error("-s needs -p.")
+
+    projects = project_names() if args.project is None else [args.project]
+    errors, warnings = print_info(projects, args.settings, args.network)
+
+    summary = f"{plural(errors, 'error')}, {plural(warnings, 'warning')}."
+    if errors:
+        sys.exit(f"\n{summary}")
+    print(f"\n{summary}")

@@ -19,6 +19,7 @@ setup(
             "slurm_wf.convert = slurm_workflows.projects.cochlea_net.cli:main_convert",
             "slurm_wf.submit = slurm_workflows.cli:main_submit",
             "slurm_wf.archive = slurm_workflows.cli:main_archive",
+            "slurm_wf.info = slurm_workflows.cli:main_info",
         ]
     },
 )

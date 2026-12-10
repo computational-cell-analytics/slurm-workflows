@@ -37,6 +37,14 @@ pip install -e .
 
 A regular install does not work, because the package finds `project_settings`, `templates` and `pipelines` relative to its own folder.
 
+To check the setup, run:
+
+```bash
+python scripts/info.py
+```
+
+The command prints the version, and it checks the commands, the settings, the environments, the modules and the servers of each project.
+
 ## Commands
 
 Each command runs the same code as its script.
@@ -49,6 +57,7 @@ Each command runs the same code as its script.
 | `slurm_wf.write_metadata` | `scripts/write_metadata.py` | Create or update the `metadata.json` of an archive folder |
 | `slurm_wf.update_metadata` | `scripts/update_metadata.py` | Refresh the efficiency reports, and add the data of the slurm output files |
 | `slurm_wf.summary` | `scripts/summary.py` | Print the efficiency of the archived jobs, and write one row per job to a table |
+| `slurm_wf.info` | `scripts/info.py` | Print the version, and check the setup of each project: commands, settings, paths, repositories, environments, modules, rclone remotes and servers |
 | `slurm_wf.add_s3_dataset` | `scripts/add_s3_dataset.py` | Only for `cochlea-net`: add a dataset and its sources to the MoBIE project in the S3 bucket, and check or repair the bucket |
 | `slurm_wf.add_processing_metadata` | `scripts/add_processing_metadata.py` | Only for `cochlea-net`: add the cochlea, the stains and the model keys of each job to the `metadata.json` of an older archive |
 | `slurm_wf.convert` | `scripts/convert_cochlea.py` | Only for `cochlea-net`: convert and register the raw data of a cochlea in one command, from the download from UKON to the upload of the BigStitcher project for the workstation, see [Data conversion](doc/hpc_04_data_conversion.md) |
@@ -64,7 +73,7 @@ Each command prints its options with `-h`.
 | `slurm_workflows/projects/` | One package per project, with the deployment module and the code which only that project uses |
 | `templates/` | One subfolder per project, with one template per step |
 | `pipelines/` | One subfolder per project, with the pipeline definitions |
-| `project_settings/` | The blueprint and the settings file of each project |
+| `project_settings/` | The blueprint, the settings file and the optional checks file of each project |
 | `doc/` | The guides, see [Reading order](#reading-order) |
 | `mockup_example/` | Every file of a mockup project, from the template to the archive |
 | `test/` | The unit tests |

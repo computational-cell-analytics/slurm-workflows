@@ -16,7 +16,8 @@ The headings of a section set the minimum version increase, see [Versioning](CON
   templates and the settings do not give: the commands and imports of each environment, more modules, the rclone
   remotes and the servers. Its key `optional_settings` names the optional keys of the project. The file of
   cochlea-net checks the commands of cochlea-net and MoBIE, the rclone remote, the S3 endpoint and UKON. Its
-  optional keys are `mobie_project`, `bigstitcher_spark_jar` and `repositories.cochlea-stitching`.
+  optional keys are `mobie_project`, `bigstitcher_spark_jar`, `repositories.cochlea-stitching` and the model
+  groups `models.SGN`, `models.IHC` and `models.Synapses`, so a missing model gives a note.
 
 ## 0.2.0 - 2026-12-10
 

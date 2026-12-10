@@ -10,7 +10,8 @@
                          "mobie.add_remote_metadata"]
         }
     },
-    "optional_settings": ["mobie_project", "bigstitcher_spark_jar", "repositories.cochlea-stitching"],
+    "optional_settings": ["mobie_project", "bigstitcher_spark_jar", "repositories.cochlea-stitching",
+                          "models.SGN", "models.IHC", "models.Synapses"],
     "rclone_remotes": ["<s3_remote>"],
     "servers": {
         "S3 endpoint": "<service_endpoint>",

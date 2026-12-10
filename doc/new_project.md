@@ -104,7 +104,8 @@ The file of cochlea-net, `project_settings/cochlea-net.checks.json`:
                          "mobie.add_remote_metadata"]
         }
     },
-    "optional_settings": ["mobie_project", "bigstitcher_spark_jar", "repositories.cochlea-stitching"],
+    "optional_settings": ["mobie_project", "bigstitcher_spark_jar", "repositories.cochlea-stitching",
+                          "models.SGN", "models.IHC", "models.Synapses"],
     "rclone_remotes": ["<s3_remote>"],
     "servers": {
         "S3 endpoint": "<service_endpoint>",
@@ -116,6 +117,9 @@ The file of cochlea-net, `project_settings/cochlea-net.checks.json`:
 
 Both settings `cochlea-net_environment` and `mobie_environment` name the environment `cochlea-net`, so
 `slurm_wf.info` checks it once, with the commands of both entries.
+
+A user needs only the models which they use, so each group of `models` is optional, and a missing model gives
+a note. The key `models` is not optional, because the deploy step stops without it.
 
 ## Pipelines
 

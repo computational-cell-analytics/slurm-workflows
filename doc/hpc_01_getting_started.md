@@ -121,7 +121,7 @@ The status of a line is `ok`, `note`, `warning` or `error`. An error stops a job
 | `origin/main` | The clone is behind `origin/main` | Run `git pull` on `main` |
 | `command <name>` | The command is not on the PATH | Use a login node. For `reportseff`, run `module load py-reportseff` |
 | `settings file` | `project_settings/cochlea-net.json` is missing or not valid | See [Clone slurm-workflows and create the settings file](#clone-slurm-workflows-and-create-the-settings-file) |
-| `settings keys` | The blueprint has keys which your settings file does not have, e.g. a new model. A missing optional key, e.g. `mobie_project`, gives only a note | Copy the keys from the blueprint |
+| `settings keys` | The blueprint has keys which your settings file does not have. A missing optional key, e.g. `mobie_project` or a model, gives only a note | Copy the keys from the blueprint. Copy a model only if you use it |
 | `path <key>` | The path of a setting does not exist | Correct the value in the settings file |
 | `repository <name>` | The path is not a git clone, or the clone has uncommitted changes | Correct the path in `repositories`, or commit the changes |
 | `environment <name>` | The environment does not exist, or a command of cochlea-net or MoBIE is missing | See [Create the micromamba environment](#create-the-micromamba-environment). Run `pip install -e .` again in the clone of cochlea-net |

@@ -135,10 +135,29 @@ class CochleaNetChecksTest(unittest.TestCase):
         with open(blueprint_settings_file("cochlea-net"), "r") as myfile:
             blueprint = json.load(myfile)
         missing, _ = info.key_differences({}, blueprint)
-        nested_keys = set(missing) | {f"repositories.{name}" for name in blueprint["repositories"]}
+        nested_keys = set(missing) | {f"{key}.{name}" for key, value in blueprint.items() if isinstance(value, dict)
+                                      for name in value}
         self.assertTrue(checks["optional_settings"])
         for key in checks["optional_settings"]:
             self.assertIn(key, nested_keys)
+
+    def test_missing_model_gives_note(self):
+        checks = info.load_checks(checks_file("cochlea-net"))
+        optional_keys = info.OPTIONAL_SETTINGS + tuple(checks["optional_settings"])
+        blueprint_file = blueprint_settings_file("cochlea-net")
+        with open(blueprint_file, "r") as myfile:
+            settings = json.load(myfile)
+
+        # The deploy step needs the key 'models', so a settings file without it gives a warning.
+        without_models = {key: value for key, value in settings.items() if key != "models"}
+        results = info.check_settings_keys(without_models, blueprint_file, optional_keys)
+        self.assertEqual([result.status for result in results], [info.WARNING])
+        self.assertIn("models", results[0].detail)
+
+        del settings["models"]["IHC"]["IHC_v4b"]
+        results = info.check_settings_keys(settings, blueprint_file, optional_keys)
+        self.assertEqual([result.status for result in results], [info.OK, info.NOTE])
+        self.assertIn("models.IHC.IHC_v4b", results[1].detail)
 
 
 class LoadChecksTest(unittest.TestCase):

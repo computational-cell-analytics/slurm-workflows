@@ -19,6 +19,17 @@ TEMPLATE_ROOT = os.path.join(REPOSITORY_DIR, "templates")
 PLACEHOLDER_PATTERN = re.compile(r"(\\?)<([^<>\s]+)>")
 
 
+def project_names() -> list:
+    """Return the projects of this repository, which are the folders of `TEMPLATE_ROOT`.
+
+    Returns:
+        list: The project names, sorted.
+    """
+    if not os.path.isdir(TEMPLATE_ROOT):
+        return []
+    return sorted(name for name in os.listdir(TEMPLATE_ROOT) if os.path.isdir(os.path.join(TEMPLATE_ROOT, name)))
+
+
 def project_of_template(
     template_file: str,
 ) -> str:

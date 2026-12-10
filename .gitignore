@@ -1,5 +1,6 @@
 project_settings/*.json
 !project_settings/*.blueprint.json
+!project_settings/*.checks.json
 __pycache__/
 *.pyc
 *.egg-info/

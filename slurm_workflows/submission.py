@@ -238,6 +238,17 @@ def archive_job(
     return folder
 
 
+def micromamba_executable() -> str:
+    """Return the micromamba executable.
+
+    The shell init of micromamba sets `MAMBA_EXE`. Without it, micromamba must be on the PATH.
+
+    Returns:
+        str: Path of the executable, or None if micromamba is not found.
+    """
+    return os.environ.get("MAMBA_EXE") or shutil.which("micromamba")
+
+
 @functools.lru_cache(maxsize=None)
 def environment_export(
     environment: str,
@@ -250,7 +261,7 @@ def environment_export(
     Returns:
         str: The YAML export, including the packages installed with pip.
     """
-    executable = os.environ.get("MAMBA_EXE") or shutil.which("micromamba")
+    executable = micromamba_executable()
     if executable is None:
         raise ValueError("micromamba was not found.")
 
@@ -281,7 +292,7 @@ def freeze_pip_packages(
     Returns:
         str: The output of `pip freeze`.
     """
-    executable = os.environ.get("MAMBA_EXE") or shutil.which("micromamba")
+    executable = micromamba_executable()
     if executable is None:
         raise ValueError("micromamba was not found.")
 

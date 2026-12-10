@@ -23,6 +23,9 @@ ASSIGNMENT_PATTERN = re.compile(r"^\s*(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*=")
 
 WILDCARD_CHARACTERS = "*?["
 
+# rclone reads its remotes from this file, unless the environment variable RCLONE_CONFIG names another one.
+RCLONE_CONFIG = os.path.join("~", ".config", "rclone", "rclone.conf")
+
 
 def job_variables(
     sbatch_file: str,
@@ -72,6 +75,25 @@ def path_exists(
     if any(character in path for character in WILDCARD_CHARACTERS):
         return len(glob.glob(path)) > 0
     return os.path.exists(path)
+
+
+def rclone_config_file() -> str:
+    return os.environ.get("RCLONE_CONFIG", os.path.expanduser(RCLONE_CONFIG))
+
+
+def rclone_config_remotes() -> set:
+    """Return the remotes of the rclone config, which are the names of its sections.
+
+    Returns:
+        set: The remote names. The set is empty if the config does not exist.
+    """
+    config_file = rclone_config_file()
+    if not os.path.isfile(config_file):
+        return set()
+
+    with open(config_file, "r") as myfile:
+        sections = [line.strip() for line in myfile]
+    return {section[1:-1] for section in sections if section.startswith("[") and section.endswith("]")}
 
 
 def check_job_input(

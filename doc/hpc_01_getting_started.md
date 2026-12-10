@@ -103,3 +103,33 @@ installs Java 21, downloads the jar and clones the repository. Do it once.
 It also runs with the Python of an active environment.
 The archive calls `reportseff` for the efficiency report of a job.
 `reportseff` is often available on the cluster. If it is missing, run `module load py-reportseff`.
+
+## Check the setup
+
+Run this command on a login node:
+
+```bash
+python scripts/info.py
+```
+
+The command prints the version of slurm-workflows. Then it checks the setup and gives one line per check.
+The status of a line is `ok`, `note`, `warning` or `error`. An error stops a job or the deploy step:
+
+| Line | Cause of an error or a warning | Action |
+|---|---|---|
+| `repository slurm-workflows` | The clone has uncommitted changes | Commit the changes, or remove them |
+| `origin/main` | The clone is behind `origin/main` | Run `git pull` on `main` |
+| `command <name>` | The command is not on the PATH | Use a login node. For `reportseff`, run `module load py-reportseff` |
+| `settings file` | `project_settings/cochlea-net.json` is missing or not valid | See [Clone slurm-workflows and create the settings file](#clone-slurm-workflows-and-create-the-settings-file) |
+| `settings keys` | The blueprint has keys which your settings file does not have. A missing optional key, e.g. `mobie_project` or a model, gives only a note | Copy the keys from the blueprint. Copy a model only if you use it |
+| `path <key>` | The path of a setting does not exist | Correct the value in the settings file |
+| `repository <name>` | The path is not a git clone, or the clone has uncommitted changes | Correct the path in `repositories`, or commit the changes |
+| `environment <name>` | The environment does not exist, or a command of cochlea-net or MoBIE is missing | See [Create the micromamba environment](#create-the-micromamba-environment). Run `pip install -e .` again in the clone of cochlea-net |
+| `module <name>` | The module is not available | Use a login node |
+| `rclone remote <name>` | `rclone.conf` has no remote of this name, or rclone cannot list the bucket | See [Data transfer](hpc_02_data_transfer.md) |
+| `server <name>` | The server cannot be reached | Check the network. A compute node cannot reach UKON |
+
+The command exits with status 1 if a check gives an error.
+Use `-p cochlea-net` to check only one project.
+Use `--no-network` to skip the fetch of `origin/main`, the listing of the S3 bucket and the servers.
+

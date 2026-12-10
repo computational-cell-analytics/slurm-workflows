@@ -6,7 +6,7 @@ This guide shows how to add a project.
 [Create a template](new_template.md) shows how to turn a working sbatch script into a template.
 The project `mockup` in `mockup_example/` is the worked example of both guides.
 
-## The four places of a project
+## The places of a project
 
 | Place | Content | Required |
 |---|---|---|
@@ -14,6 +14,7 @@ The project `mockup` in `mockup_example/` is the worked example of both guides.
 | `project_settings/<project>.blueprint.json` | The keys of the settings file, with example values. Tracked by git | yes |
 | `pipelines/<project>/` | One `<name>.json` file per pipeline | only to chain steps |
 | `slurm_workflows/projects/<package>/deployment.py` | The logic which only the project needs | only if the settings and the parameters cannot fill every placeholder |
+| `project_settings/<project>.checks.json` | The requirements which `slurm_wf.info` checks. Tracked by git | no, see [The checks of a project](#the-checks-of-a-project) |
 
 `<package>` is the project name with `_` for each `-`, e.g. `slurm_workflows/projects/cochlea_net/`.
 The package also holds the other code which only the project uses, e.g. `mobie.py` of cochlea-net.
@@ -35,6 +36,7 @@ Git does not track this file, so no absolute path and no mail address enters the
 ```
 project_settings/*.json
 !project_settings/*.blueprint.json
+!project_settings/*.checks.json
 ```
 
 Commit the blueprint `project_settings/<project>.blueprint.json` with example values.
@@ -61,6 +63,63 @@ A project can use more keys:
 | - | `<repo:slurm-workflows>` | The path of this repository, always available and always recorded |
 | `untracked_files_dirty` | `<untracked_files_dirty>` | `true`: untracked files make a repository dirty. Default `false` |
 | Any other nested key, e.g. `models` of cochlea-net | none | Only a deployment module can read it |
+
+## The checks of a project
+
+`slurm_wf.info` (`scripts/info.py`) checks the setup of each project. It finds most requirements itself:
+
+- the micromamba environments of the `micromamba activate` lines of the templates;
+- the modules of the `module load` lines of the templates;
+- the keys of the blueprint which the settings file does not have, also the nested keys. A missing key gives a
+  warning. A missing optional key gives a note: `archive_dir`, `untracked_files_dirty` and the keys of
+  `optional_settings`;
+- each path of the settings file, which is a value that starts with `/` or `~`;
+- the git repositories of `repositories`.
+
+The optional file `project_settings/<project>.checks.json` adds the requirements which the templates and the
+settings do not give.
+A value can name a setting with the `<key>` syntax of the templates.
+All keys are optional. An unknown key stops the check, so a typo is visible:
+
+| Key | Content | Check |
+|---|---|---|
+| `environments` | One entry per environment, with `commands` and `imports` | The environment exists, and it gives each command and each Python module. An environment of the templates gets the entry of the same name or setting |
+| `modules` | A list of modules | `module is-avail <module>`. The modules of the templates need no entry |
+| `optional_settings` | A list of keys of the blueprint. A `.` separates a nested key, e.g. `repositories.my-tool` | A missing key gives a note, not a warning. A key below an optional key is optional too |
+| `rclone_remotes` | A list of `remote:bucket` | The rclone config has the remote, and `rclone lsf` lists the bucket |
+| `servers` | A name and an address per server: `host:port` or a URL | A TCP connection to the server. A URL without a port uses 443 for https and 80 for http |
+
+The file of cochlea-net, `project_settings/cochlea-net.checks.json`:
+
+```json
+{
+    "environments": {
+        "<cochlea-net_environment>": {
+            "commands": ["flamingo_tools.run_segmentation", "flamingo_tools.run_detection",
+                         "flamingo_tools.object_measures", "flamingo_tools.convert_data",
+                         "flamingo_tools.transfer_data"]
+        },
+        "<mobie_environment>": {
+            "commands": ["mobie.add_image", "mobie.add_segmentation", "mobie.add_spots",
+                         "mobie.add_remote_metadata"]
+        }
+    },
+    "optional_settings": ["mobie_project", "bigstitcher_spark_jar", "repositories.cochlea-stitching",
+                          "models.SGN", "models.IHC", "models.Synapses"],
+    "rclone_remotes": ["<s3_remote>"],
+    "servers": {
+        "S3 endpoint": "<service_endpoint>",
+        "UKON100": "wfs-medizin.top.gwdg.de:445",
+        "UKON_spezial": "wfs-medizin-spezial.top.gwdg.de:445"
+    }
+}
+```
+
+Both settings `cochlea-net_environment` and `mobie_environment` name the environment `cochlea-net`, so
+`slurm_wf.info` checks it once, with the commands of both entries.
+
+A user needs only the models which they use, so each group of `models` is optional, and a missing model gives
+a note. The key `models` is not optional, because the deploy step stops without it.
 
 ## Pipelines
 
@@ -347,11 +406,16 @@ With `--submit`, the warnings stop the deploy step.
 4. To chain steps, add `pipelines/<project>/<name>.json`.
 5. If the settings and the parameters cannot fill every placeholder, add
    `slurm_workflows/projects/<package>/deployment.py`.
-6. Write a parameter file, run the dry run, and check the sbatch scripts:
+6. Optionally, add `project_settings/<project>.checks.json`, see [The checks of a project](#the-checks-of-a-project).
+   Then check the setup:
+   ```bash
+   python scripts/info.py -p <project>
+   ```
+7. Write a parameter file, run the dry run, and check the sbatch scripts:
    ```bash
    python scripts/deploy.py --pipeline <project>/<name> --params params.json
    ```
-7. Submit the jobs:
+8. Submit the jobs:
    ```bash
    python scripts/deploy.py --pipeline <project>/<name> --params params.json --submit
    ```

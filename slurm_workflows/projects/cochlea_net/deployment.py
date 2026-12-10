@@ -13,7 +13,7 @@ import shlex
 import sys
 from typing import Optional
 
-from slurm_workflows.inputs import job_variables, path_exists
+from slurm_workflows.inputs import job_variables, path_exists, rclone_config_file, rclone_config_remotes
 from slurm_workflows.pipelines import missing_templates
 from slurm_workflows.projects.cochlea_net.mobie import DATASET_FILE, rclone, s3_datasets, source_image_path
 from slurm_workflows.templates import TEMPLATE_SUFFIX, fill_placeholders, placeholders_in
@@ -169,9 +169,6 @@ GROUP_MODELS = "|".join(spec["models"] for name, spec in GROUPS.items() if name 
 GROUP_PREDICTION = re.compile(rf"(?:({NAME_PART})_)?(({GROUP_MODELS})_{NAME_PART})")
 SYNAPSE_PREDICTION = re.compile(rf"(?:({NAME_PART})_)?" + SYNAPSE_SOURCE.format(
     versions=SYNAPSE_VERSIONS.format(synapse=f"({NAME_PART})", ihc=f"(?:({NAME_PART})_)?({NAME_PART})")))
-
-# rclone reads its remotes from this file, unless the environment variable RCLONE_CONFIG names another one.
-RCLONE_CONFIG = os.path.join("~", ".config", "rclone", "rclone.conf")
 
 
 def add_arguments(
@@ -1252,14 +1249,9 @@ def check_rclone_remotes(
     if not remotes:
         return []
 
-    config_file = os.environ.get("RCLONE_CONFIG", os.path.expanduser(RCLONE_CONFIG))
-    sections = set()
-    if os.path.isfile(config_file):
-        with open(config_file, "r") as myfile:
-            sections = {line.strip() for line in myfile}
-
-    return [f"the rclone config {config_file} has no remote '{remote}', which the transfer to the S3 bucket "
-            "needs. See doc/hpc_02_data_transfer.md." for remote in sorted(remotes) if f"[{remote}]" not in sections]
+    configured = rclone_config_remotes()
+    return [f"the rclone config {rclone_config_file()} has no remote '{remote}', which the transfer to the S3 "
+            "bucket needs. See doc/hpc_02_data_transfer.md." for remote in sorted(remotes) if remote not in configured]
 
 
 def check_steps(

@@ -20,9 +20,9 @@ micromamba activate <cochlea-net_environment>
 
 echo "Current node: ${SLURM_NODELIST}"
 
-# The table and the background mask of the stain. A later run reads the background mask again. The
-# names are those of the tables in the S3 bucket, with '-' for '_', e.g.
-# Vglut3_IHC-v11_object-measures-bg-mask.tsv.
+# The table and the background mask of the stain. The job removes the background mask at its end. A
+# job which stops earlier keeps it, so its next run does not compute it again. The names are those of
+# the tables in the S3 bucket, with '-' for '_', e.g. Vglut3_IHC-v11_object-measures-bg-mask.tsv.
 TABLE_FOLDER=<data_dir>/predictions/<cochlea>/<prediction_dir>/object_measures
 OUTPUT_TABLE="$TABLE_FOLDER"/<measure_name>_object-measures-bg-mask.tsv
 MASK_CACHE="$TABLE_FOLDER"/<measure_name>_bg-mask.zarr
@@ -53,6 +53,20 @@ done
 
 mkdir -p "$TABLE_FOLDER" || exit 1
 
+# The file system removes one file per round trip, so its latency limits a single 'rm -rf' to a few
+# hundred files per second. Parallel processes remove the files, then 'rm -rf' removes the folders.
+REMOVE_PROCESSES=8
+
+remove_tree() {
+	local start=$SECONDS
+	if [ ! -e "$1" ] ; then
+		return 0
+	fi
+	find "$1" -type f -print0 | xargs -0 -r -P "$REMOVE_PROCESSES" -n 1000 rm -f || return 1
+	rm -rf "$1" || return 1
+	echo "Removed $1 in $((SECONDS - start)) s"
+}
+
 # '--all_instances' measures every instance of the table, not only component 1. The analysis selects
 # the components with the column 'component_labels' of default.tsv, so a new component labeling needs
 # no new measurement. '--force' computes a table of an earlier run again. The deploy step warns about
@@ -63,3 +77,6 @@ flamingo_tools.object_measures --s3 -i "$IMAGE_PATH" --seg_path "$SEG_PATH" --se
 # The table goes next to the default.tsv of the segmentation. The dataset.json does not change.
 rclone copyto "$OUTPUT_TABLE" "$S3_REMOTE"/<cochlea>/tables/<prediction_dir>/"${OUTPUT_TABLE##*/}" || exit 1
 echo "Uploaded ${OUTPUT_TABLE##*/} to <cochlea>/tables/<prediction_dir>"
+
+# The background mask serves only a next run of a job which stopped earlier.
+remove_tree "$MASK_CACHE" || exit 1

@@ -1,8 +1,8 @@
 #!/usr/bin/python
 # -- coding: utf-8 --
 """Tests of the step selection of a pipeline: `select_steps()` and `step_row()` of cochlea-net,
-the `download_image` and `cleanup_input` jobs which `--download` and `--cleanup-input` add, and the
-Slurm job name of every template."""
+the `download_image` and `cleanup_input` jobs which `--download` and `--cleanup-input` add, the removal
+of the background mask of the object measures jobs, and the Slurm job name of every template."""
 import argparse
 import contextlib
 import glob
@@ -20,6 +20,32 @@ from stubs import TEMPLATE_DIR, read_file, run, write_executable, write_file
 from test_mobie import RCLONE_STUB, REMOTE
 
 SETTINGS = {"mobie_project": "/path/to/mobie_project"}
+
+# 'lsf' prints the name of a path which exists. The object measures check only for a non-empty output.
+OBJECT_MEASURES_RCLONE_STUB = f"""#!/bin/bash
+to_local() {{ echo "${{1/#{REMOTE}/$STUB_BUCKET}}"; }}
+case "$1" in
+    lsf) if [ -e "$(to_local "$2")" ] ; then basename "$2" ; fi ;;
+    copyto) [ -z "$STUB_COPY_FAIL" ] && mkdir -p "$(dirname "$(to_local "$3")")" && cp "$2" "$(to_local "$3")" ;;
+    *) exit 1 ;;
+esac
+"""
+
+# Writes the background mask, then fails if STUB_FAIL is set, else writes the table.
+OBJECT_MEASURES_STUB = """#!/bin/bash
+while [ $# -gt 0 ] ; do
+    case "$1" in
+        -o) table="$2" ; shift ;;
+        --bg_cache_paths) mask="$2" ; shift ;;
+    esac
+    shift
+done
+mkdir -p "$mask"/mask && touch "$mask"/.zgroup "$mask"/mask/.zarray "$mask"/mask/0.0.0 || exit 1
+if [ -n "$STUB_FAIL" ] ; then
+    exit 1
+fi
+echo "label_id" > "$table"
+"""
 
 
 def write_chunks(
@@ -241,6 +267,70 @@ class CleanupTemplateTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(os.listdir(folder), ["segmentation.zarr"])
             self.assertIn(f"Removed {folder}/predictions.zarr in ", result.stdout)
+
+
+class ObjectMeasuresTemplateTest(unittest.TestCase):
+    """Run the rendered object measures jobs against stubs of rclone and `flamingo_tools.object_measures`."""
+
+    COCHLEA = "M_AMD_000127_R"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.data_dir = os.path.join(self.tmp.name, "data")
+        self.bucket = os.path.join(self.tmp.name, "bucket")
+        bin_dir = os.path.join(self.tmp.name, "stub_bin")
+        os.makedirs(bin_dir)
+        write_executable(os.path.join(bin_dir, "rclone"), OBJECT_MEASURES_RCLONE_STUB)
+        write_executable(os.path.join(bin_dir, "flamingo_tools.object_measures"), OBJECT_MEASURES_STUB)
+        self.env = {"PATH": os.pathsep.join([bin_dir, "/usr/bin", "/bin"]), "STUB_BUCKET": self.bucket,
+                    "HOME": self.tmp.name}
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_job(self, group, prediction_dir, stain, **env):
+        """Run the job of the group, and return the result and the local folder of the table."""
+        cochlea_bucket = os.path.join(self.bucket, self.COCHLEA)
+        write_file(os.path.join(cochlea_bucket, "tables", prediction_dir, "default.tsv"))
+        for name in (prediction_dir, stain):
+            write_file(os.path.join(cochlea_bucket, "images", "ome-zarr", f"{name}.ome.zarr", ".zgroup"))
+        values = {"job_name": "job", "user_address": "a", "account_name": "b", "time": "01:00:00", "mem": "1G",
+                  "cochlea-net_environment": "cochlea-net", "data_dir": self.data_dir, "cochlea": self.COCHLEA,
+                  "prediction_dir": prediction_dir, "measure_stain": stain,
+                  "measure_name": f"{stain}_{prediction_dir.replace('_', '-')}", "s3_remote": REMOTE}
+        sbatch_file = os.path.join(self.tmp.name, f"object_measures_{group}.sbatch")
+        with contextlib.redirect_stdout(io.StringIO()):
+            render_template(step_template(TEMPLATE_DIR, f"object_measures_{group}"), sbatch_file, values)
+
+        result = run(["bash", sbatch_file], env={**self.env, **env})
+        return result, os.path.join(self.data_dir, "predictions", self.COCHLEA, prediction_dir, "object_measures")
+
+    def test_mask_is_removed_after_the_upload(self):
+        for group, prediction_dir, stain in (("IHC", "IHC_v11", "Vglut3"), ("SGN", "SGN_v3", "PV")):
+            with self.subTest(group):
+                result, folder = self.run_job(group, prediction_dir, stain)
+
+                measure_name = f"{stain}_{prediction_dir.replace('_', '-')}"
+                table = f"{measure_name}_object-measures-bg-mask.tsv"
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(os.listdir(folder), [table])
+                self.assertTrue(os.path.isfile(os.path.join(self.bucket, self.COCHLEA, "tables", prediction_dir,
+                                                            table)))
+                self.assertIn(f"Removed {folder}/{measure_name}_bg-mask.zarr in ", result.stdout)
+
+    def test_job_which_stops_keeps_the_mask(self):
+        # The next run reads the mask and does not compute it again.
+        result, folder = self.run_job("IHC", "IHC_v11", "Vglut3", STUB_FAIL="1")
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(os.listdir(folder), ["Vglut3_IHC-v11_bg-mask.zarr"])
+
+    def test_failed_upload_keeps_the_mask(self):
+        result, folder = self.run_job("IHC", "IHC_v11", "Vglut3", STUB_COPY_FAIL="1")
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(sorted(os.listdir(folder)),
+                         ["Vglut3_IHC-v11_bg-mask.zarr", "Vglut3_IHC-v11_object-measures-bg-mask.tsv"])
 
 
 class StepRowTest(unittest.TestCase):

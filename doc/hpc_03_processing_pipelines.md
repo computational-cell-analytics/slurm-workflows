@@ -499,8 +499,9 @@ If the local table exists, the deploy step gives a warning.
 Use `--force` to compute the table again.
 The job then replaces the table in the S3 bucket.
 
-The job also keeps the background mask of the stain in the same folder, e.g.
+The job also writes the background mask of the stain to the same folder, e.g.
 `Otof_IHC-v11b_bg-mask.zarr`.
-A later job of the same stain and segmentation, e.g. after a timeout, reads this mask and does not
-compute it again.
+After the upload of the table, the job removes the mask.
+A job which stops earlier, e.g. after a timeout, keeps the mask.
+The next job of the same stain and segmentation reads this mask and does not compute it again.
 Remove the mask only if its job stopped while it wrote the mask.

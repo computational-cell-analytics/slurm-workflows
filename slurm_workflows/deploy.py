@@ -23,7 +23,7 @@ from slurm_workflows.submission import archive_submitted_job, cancel_jobs, relea
 from slurm_workflows.templates import render_template, step_template
 
 # The functions which `deploy_jobs()` calls on the deployment module of a project.
-DEPLOYMENT_FUNCTIONS = ("add_arguments", "select_steps", "prepare_step", "check_steps")
+DEPLOYMENT_FUNCTIONS = ("add_arguments", "select_steps", "split_job", "prepare_step", "check_steps")
 
 # Entries of metadata.json which `submit_chain()` writes. An entry of `step_metadata` cannot replace them.
 GENERIC_METADATA = ("project", "pipeline")
@@ -187,15 +187,19 @@ def deploy_jobs(
 ):
     """Render the templates of a job or a pipeline, check the input, and submit the jobs.
 
+    A pipeline is one chain of steps. `split_job()` of the project can split a single job of `-i` into
+    independent jobs, and each of them is a chain of one step.
+
     The order is:
     1. Render the sbatch script of every step. An error removes the scripts which were written.
-    2. Check the scripts with the generic checks and `check_steps()` of the project, and check the
+    2. Check each chain with the generic checks and `check_steps()` of the project, and check the
        archive directory.
     3. Print the warnings, then the notes. A dry run stops here.
     4. Stop if a tracked repository is dirty, unless `--allow-dirty` is given.
     5. Stop if a check gave a warning, unless `--force` is given.
-    6. Submit each step with a dependency on the previous step, and archive it. The first step is held
-        until all steps are archived. A failed archive cancels all submitted steps.
+    6. Submit each chain. Each step of a chain depends on the previous step, and is archived. The first
+        step is held until all steps of its chain are archived. A failed archive cancels all steps of
+        the chain. A failed chain removes the scripts of the later chains.
 
     Args:
         args: Parsed command line options of `slurm_wf.deploy`, including the options of the project.
@@ -212,8 +216,9 @@ def deploy_jobs(
         parameters = json.load(myfile)
 
     if args.pipeline is None:
-        template_files = [args.input]
         definition = None
+        step_names = None
+        jobs = [(args.input, overrides) for overrides in module.split_job(parameters, args.input, args)]
     else:
         _, pipeline_file = resolve_pipeline(args.pipeline)
         definition = load_pipeline(pipeline_file)
@@ -223,7 +228,14 @@ def deploy_jobs(
         step_names = module.select_steps(definition, settings, args)
         if args.start_at is not None:
             step_names = steps_starting_at(step_names, args.start_at)
-        template_files = [step_template(definition["template_dir"], step) for step in step_names]
+        jobs = [(step_template(definition["template_dir"], step), {}) for step in step_names]
+    template_files = [template_file for template_file, _ in jobs]
+
+    # Indices of the steps of each chain.
+    if definition is None:
+        chains = [[index] for index in range(len(jobs))]
+    else:
+        chains = [list(range(len(jobs)))]
 
     # Render every step before anything is submitted, so that an unresolved placeholder of a later
     # step cannot leave the earlier steps of the chain queued.
@@ -232,14 +244,18 @@ def deploy_jobs(
     step_metadata = []
     notes = []
     try:
-        for template_file in template_files:
+        for template_file, overrides in jobs:
             # A parameter of the job overrides the corresponding setting.
             placeholder_values = settings_to_placeholders(settings)
             placeholder_values.update(parameters)
+            placeholder_values.update(overrides)
             placeholder_values, script_name, step_notes, metadata = module.prepare_step(
                 settings, placeholder_values, template_file, args, definition)
 
             sbatch_file = f"{str(date.today())}_sbatch_{script_name}.sbatch"
+            if sbatch_file in sbatch_files:
+                raise ValueError(f"Two jobs of {os.path.basename(template_file)} get the same sbatch script "
+                                 f"{sbatch_file}. The project must give each job its own name.")
             render_template(template_file, sbatch_file, placeholder_values, strict=not args.allow_missing)
             sbatch_files.append(sbatch_file)
             step_values.append(placeholder_values)
@@ -250,13 +266,18 @@ def deploy_jobs(
             notes.append(f"project '{project}' has no deployment module. "
                          "The placeholders were filled from the settings and the parameters only.")
 
-        # Only the first step can be checked here. The input of a later step is produced by its
-        # predecessor, so it is verified by the guard inside the job script.
-        warnings = check_job_input(sbatch_files[0])
-        for sbatch_file in sbatch_files:
-            warnings += check_external_input(sbatch_file)
-            warnings += check_output_absent(sbatch_file)
-        warnings += module.check_steps(template_files, sbatch_files)
+        warnings = []
+        for chain in chains:
+            chain_files = [sbatch_files[index] for index in chain]
+            # Only the first step can be checked here. The input of a later step is produced by its
+            # predecessor, so it is verified by the guard inside the job script.
+            warnings += check_job_input(chain_files[0])
+            for sbatch_file in chain_files:
+                warnings += check_external_input(sbatch_file)
+                warnings += check_output_absent(sbatch_file)
+            warnings += module.check_steps([template_files[index] for index in chain], chain_files)
+        # Independent jobs of one template can give the same warning, e.g. for a missing rclone remote.
+        warnings = list(dict.fromkeys(warnings))
         # The archiving runs after the submission, so a missing directory must stop the chain here.
         if archive_dir and not os.path.isdir(archive_dir):
             warnings.append(f"the archive directory {archive_dir} does not exist, so the jobs would not be archived")
@@ -270,8 +291,9 @@ def deploy_jobs(
         if not args.submit:
             for sbatch_file, placeholder_values in zip(sbatch_files, step_values):
                 print(f"Placeholder values of {sbatch_file}: {placeholder_values}")
-            for sbatch_file in sbatch_files[1:]:
-                print(f"The input of {sbatch_file} is verified when the job runs.")
+            for chain in chains:
+                for index in chain[1:]:
+                    print(f"The input of {sbatch_files[index]} is verified when the job runs.")
 
         # The warnings and the notes come last, so that the details of the dry run do not hide them.
         for message in warnings:
@@ -300,11 +322,24 @@ def deploy_jobs(
         print("Warning: no archive directory is set. The jobs are not archived.")
 
     pipeline = None
-    if definition is None:
-        step_names = None
-    else:
+    if definition is not None:
         pipeline = {"name": definition["name"]}
         if args.start_at is not None:
             pipeline["start_at"] = args.start_at
-    return submit_chain(sbatch_files, archive_dir, repositories, settings_path, project=project, pipeline=pipeline,
-                        step_names=step_names, step_metadata=step_metadata)
+
+    jobids = []
+    for position, chain in enumerate(chains):
+        try:
+            jobids += submit_chain([sbatch_files[index] for index in chain], archive_dir, repositories, settings_path,
+                                   project=project, pipeline=pipeline, step_names=step_names,
+                                   step_metadata=[step_metadata[index] for index in chain])
+        except BaseException as exc:
+            # A later call must not submit the scripts of the chains which were not submitted.
+            for later_chain in chains[position + 1:]:
+                for index in later_chain:
+                    os.remove(sbatch_files[index])
+            if not jobids or not isinstance(exc, Exception):
+                raise
+            raise ValueError(f"{exc}\nThe jobs {', '.join(jobids)} of the earlier sbatch scripts were submitted. "
+                             "The scripts of the later jobs were removed.") from exc
+    return jobids

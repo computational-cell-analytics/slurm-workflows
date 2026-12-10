@@ -132,6 +132,7 @@ The archive records the values in each sbatch script anyway.
 | `synapse_threshold` | - | - | - | optional | The detection threshold of `detect_synapses`. Default: the value of the model version, see [The detection threshold of the synapses](#the-detection-threshold-of-the-synapses) |
 | `stain_SGN`, `stain_IHC`, `stain_synapses` | - | optional | optional | optional | The stain of the group. Defaults: `PV`, `Vglut3`, `CTBP2` |
 | `time`, `mem` | optional | optional | optional | optional | The resources of every step of the pipeline |
+| `measure_stains` | - | - | - | - | `object_measures_SGN` and `object_measures_IHC` only: the stains to measure, one job each, see [Object measures](#object-measures). Default: the stain of the group |
 | `sgn_center_distance_threshold`, `sgn_boundary_distance_threshold`, `sgn_distance_smoothing` | - | optional | - | - | The watershed values of `segment_SGN`, see [The watershed values of the segmentation](#the-watershed-values-of-the-segmentation) |
 | `ihc_center_distance_threshold`, `ihc_boundary_distance_threshold`, `ihc_distance_smoothing` | - | - | optional | - | The watershed values of `segment_IHC`, see [The watershed values of the segmentation](#the-watershed-values-of-the-segmentation) |
 
@@ -433,6 +434,8 @@ The cochlea-net deployment adds these placeholder values to the settings and the
 | `stain` | The stain of the group of the template | no |
 | `cochlea_data`, `input_key` | The file of the cochlea folder which holds the stain, and the key of the stain in it | no |
 | `cochlea_data_multi`, `input_key_multi`, `channel_multi` | MoBIE image templates only: the file, the key and the name of each stain of `stains`, separated by spaces | no |
+| `measure_stain` | `object_measures_SGN` and `object_measures_IHC` only: the stain of the job, one of `measure_stains` | no |
+| `measure_name` | `object_measures_SGN` and `object_measures_IHC` only: the start of the file names of the job, `<measure_stain>_<prediction_dir>` with `-` for `_`, e.g. `Otof_IHC-v11` | no |
 | `sgn_masking_threshold`, `sgn_legacy_mask`, and the same with `ihc_` | `mask_SGN` and `mask_IHC` only: `None` and `false`, the default rule of the mask, see [The mask rule](#the-mask-rule) | yes |
 | `synapse_version` | `synapse_v3` | yes |
 | `synapse_threshold` | `detect_synapses` only: the default of the model version, see [The detection threshold of the synapses](#the-detection-threshold-of-the-synapses) | yes |
@@ -456,3 +459,48 @@ cochlea, e.g. `MAMD137Lv2` for `M_AMD_000137_L_v2` and `MLR169Rfused` for `M_LR_
 The analysis of a segmentation runs with the console scripts of cochlea-net:
 - [Analysis](https://github.com/computational-cell-analytics/cochlea-net/blob/master/doc/analysis.md): the component labeling, the tonotopic mapping, the object measures, and the upload of the tables to the S3 bucket.
 - [Processing parameter files](https://github.com/computational-cell-analytics/cochlea-net/blob/master/reproducibility/README.md#the-processing-parameter-files): the parameters of these steps for each cochlea.
+
+### Object measures
+
+The templates `object_measures_SGN` and `object_measures_IHC` compute the object measures of a
+segmentation in a job.
+They need cochlea-net `9fe37fe` or later.
+The job reads the image data, the segmentation and its `default.tsv` from the S3 bucket.
+It measures every instance of the table, not only component 1.
+The analysis selects the components with the column `component_labels` of `default.tsv`, so a new
+component labeling needs no new measurement.
+
+Give the template with `--input`, and a parameter file with the cochlea and the model version:
+
+```bash
+python /path/to/slurm-workflows/scripts/deploy.py --input /path/to/slurm-workflows/templates/cochlea-net/object_measures_IHC.template \
+    --params /path/to/M_AMD_000137_L.json
+```
+
+The job measures the stain of the group, e.g. `Vglut3`.
+To measure other stains, list them in `measure_stains`:
+
+```json
+{
+    "cochlea": "M_AMD_OTOF27_L",
+    "ihc_version": "IHC_v11b",
+    "measure_stains": ["Vglut3", "Alphatag", "Otof"]
+}
+```
+
+The deploy step then submits one job per stain.
+Each job has the stain in its name and its own archive folder, e.g.
+`object_measures_IHC_v11b_Otof_MAMDOTOF27L`.
+
+Each job writes its table to `<data_dir>/predictions/<cochlea>/<prediction_dir>/object_measures`.
+Then it copies the table into `<cochlea>/tables/<prediction_dir>/` of the S3 bucket, e.g. as
+`Otof_IHC-v11b_object-measures-bg-mask.tsv`.
+If the local table exists, the deploy step gives a warning.
+Use `--force` to compute the table again.
+The job then replaces the table in the S3 bucket.
+
+The job also keeps the background mask of the stain in the same folder, e.g.
+`Otof_IHC-v11b_bg-mask.zarr`.
+A later job of the same stain and segmentation, e.g. after a timeout, reads this mask and does not
+compute it again.
+Remove the mask only if its job stopped while it wrote the mask.

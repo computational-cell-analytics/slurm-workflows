@@ -735,5 +735,107 @@ class RcloneRemoteTest(unittest.TestCase):
         self.assertEqual(self.check("echo hi"), [])
 
 
+class ObjectMeasuresTest(unittest.TestCase):
+    """The object measures give one job per stain of 'measure_stains', which reads the stain from the S3 bucket."""
+
+    MODELS = {"IHC": {"IHC_v11": "/path/to/model"}, "SGN": {"SGN_v3": "/path/to/model"}}
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def render(self, group, **parameters):
+        """Split the job as deploy_jobs() does, and render each job."""
+        parameters = {"data_dir": self.tmp.name, "cochlea": "M_AMD_000127_R", **parameters}
+        template = step_template(TEMPLATE_DIR, f"object_measures_{group}")
+        jobs = []
+        for overrides in deployment.split_job(parameters, template, deploy_args()):
+            settings = {"data_dir": self.tmp.name, "models": self.MODELS}
+            values, script_name, notes, metadata = deployment.prepare_step(
+                settings, {**parameters, **overrides}, template, deploy_args())
+            lines, _ = fill_placeholders(read_file(template).splitlines(), values)
+            jobs.append((values, script_name, notes, metadata, "\n".join(lines) + "\n"))
+        return jobs
+
+    def test_stain_of_the_group(self):
+        for group, version, stain, time in (("IHC", "IHC_v11", "Vglut3", "02:00:00"),
+                                            ("SGN", "SGN_v3", "PV", "04:00:00")):
+            with self.subTest(group):
+                [(values, script_name, notes, metadata, text)] = self.render(
+                    group, **{f"{group.lower()}_version": version})
+
+                short_version = version.split("_")[1]
+                self.assertEqual(script_name, f"object_measures_{group}_{short_version}_{stain}_MAMD127R")
+                self.assertEqual(values["job_name"], f"object-measures-{group}-{short_version}-{stain}_M-AMD-000127-R")
+                self.assertEqual((metadata["measure_stain"], values["time"], notes), (stain, time, []))
+                table = f"{stain}_{version.replace('_', '-')}_object-measures-bg-mask.tsv"
+                self.assertIn(f"IMAGE_PATH=M_AMD_000127_R/images/ome-zarr/{stain}.ome.zarr\n", text)
+                self.assertIn(f"SEG_PATH=M_AMD_000127_R/images/ome-zarr/{version}.ome.zarr\n", text)
+                self.assertIn(f"TABLE_PATH=M_AMD_000127_R/tables/{version}/default.tsv\n", text)
+                self.assertIn(f'OUTPUT_TABLE="$TABLE_FOLDER"/{table}\n', text)
+                self.assertIn(f"EXISTING_OUTPUT={self.tmp.name}/predictions/M_AMD_000127_R/{version}/object_measures/"
+                              f"{table}\n", text)
+                self.assertIn("--all_instances", text)
+
+    def test_one_job_per_stain(self):
+        jobs = self.render("IHC", ihc_version="IHC_v11", measure_stains=["Vglut3", "Otof"])
+
+        self.assertEqual([script_name for _, script_name, _, _, _ in jobs],
+                         ["object_measures_IHC_v11_Vglut3_MAMD127R", "object_measures_IHC_v11_Otof_MAMD127R"])
+        for (values, _, notes, metadata, text), stain in zip(jobs, ["Vglut3", "Otof"]):
+            with self.subTest(stain):
+                # The time limit of the steps file is for one stain.
+                self.assertEqual((metadata["measure_stain"], values["time"], notes), (stain, "02:00:00", []))
+                self.assertIn(f"IMAGE_PATH=M_AMD_000127_R/images/ome-zarr/{stain}.ome.zarr\n", text)
+                self.assertIn(f'OUTPUT_TABLE="$TABLE_FOLDER"/{stain}_IHC-v11_object-measures-bg-mask.tsv\n', text)
+
+    def test_stain_of_the_segmentation_comes_first(self):
+        [(values, script_name, _, metadata, text)] = self.render(
+            "IHC", ihc_version="IHC_v11", stain_IHC="My_o7a", measure_stains=["Otof"])
+
+        self.assertEqual(script_name, "object_measures_IHC_My_o7a_v11_Otof_MAMD127R")
+        self.assertEqual((metadata["stains"], metadata["measure_stain"]), ({"IHC": "My_o7a"}, "Otof"))
+        self.assertEqual(values["measure_name"], "Otof_My-o7a-IHC-v11")
+        self.assertIn("SEG_PATH=M_AMD_000127_R/images/ome-zarr/My_o7a_IHC_v11.ome.zarr\n", text)
+
+    def test_invalid_stains(self):
+        for stains in ("Vglut3", [], ["Vglut3 Otof"], [None], ["Otof", "Otof"]):
+            with self.subTest(stains=stains), self.assertRaisesRegex(ValueError, "measure_stains"):
+                self.render("IHC", ihc_version="IHC_v11", measure_stains=stains)
+
+    def test_other_templates_ignore_measure_stains(self):
+        # One parameter file serves every job of a cochlea.
+        template = step_template(TEMPLATE_DIR, "segment_IHC")
+        self.assertEqual(deployment.split_job({"measure_stains": ["Otof"]}, template, deploy_args()), [{}])
+
+    def test_placeholder_selects_the_template(self):
+        # A new template opts in with the placeholder, without a change of the code.
+        template_dir = os.path.join(self.tmp.name, "templates")
+        write_file(os.path.join(template_dir, "steps.json"),
+                   json.dumps({"intensity_IHC": {"group": "IHC", "time": "01:00:00", "mem": "2G"}}))
+        template = write_file(os.path.join(template_dir, "intensity_IHC.template"), "echo <measure_name>\n")
+        parameters = {"data_dir": self.tmp.name, "cochlea": "M_AMD_000127_R", "ihc_version": "IHC_v11",
+                      "measure_stains": ["Otof"]}
+
+        [overrides] = deployment.split_job(parameters, template, deploy_args())
+        self.assertEqual(overrides, {})
+
+        write_file(template, "echo <measure_stain> <measure_name>\n")
+        [overrides] = deployment.split_job(parameters, template, deploy_args())
+        values, script_name, _, _ = deployment.prepare_step(
+            {"data_dir": self.tmp.name, "models": self.MODELS}, {**parameters, **overrides}, template, deploy_args())
+        self.assertEqual((script_name, values["measure_name"]), ("intensity_IHC_v11_Otof_MAMD127R", "Otof_IHC-v11"))
+
+    def test_measure_stains_without_split_raises(self):
+        # A pipeline does not call split_job(), so it cannot measure the stains of 'measure_stains'.
+        template = step_template(TEMPLATE_DIR, "object_measures_IHC")
+        values = {"data_dir": self.tmp.name, "cochlea": "M_AMD_000127_R", "ihc_version": "IHC_v11",
+                  "measure_stains": ["Otof"]}
+        with self.assertRaisesRegex(ValueError, "single job of -i"):
+            deployment.prepare_step({"data_dir": self.tmp.name, "models": self.MODELS}, values, template, deploy_args())
+
+
 if __name__ == "__main__":
     unittest.main()

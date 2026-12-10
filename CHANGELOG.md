@@ -3,6 +3,14 @@
 Each version of slurm-workflows has one section, the newest first.
 The headings of a section set the minimum version increase, see [Versioning](CONTRIBUTING.md#versioning).
 
+## 0.4.0 - 2026-12-10
+
+### Changed
+
+- The templates `object_measures_SGN` and `object_measures_IHC` remove the background mask
+  `<measure_name>_bg-mask.zarr` after the upload of the table. A job which stops earlier keeps the mask, so that
+  its next run does not compute it again.
+
 ## 0.3.0 - 2026-12-10
 
 ### Added

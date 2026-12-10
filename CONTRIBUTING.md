@@ -124,6 +124,9 @@ one or more entries. The headings set the minimum increase:
 | `### Changed` | A backward compatible change of a behavior or a default, or a deprecation | MINOR | MINOR |
 | `### Fixed` | A fix of incorrect behavior, e.g. a wall time which is too short | PATCH | PATCH |
 
+The kind of a change sets the increase, not its scope. A change which affects only one project, e.g. a template in
+`templates/cochlea-net/`, gets the same increase as a change of the shared code.
+
 ```markdown
 ## 0.2.0 - YYYY-MM-DD
 

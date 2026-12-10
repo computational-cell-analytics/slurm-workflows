@@ -3,6 +3,21 @@
 Each version of slurm-workflows has one section, the newest first.
 The headings of a section set the minimum version increase, see [Versioning](CONTRIBUTING.md#versioning).
 
+## 0.3.0 - 2026-12-10
+
+### Added
+
+- The command `slurm_wf.info` (`scripts/info.py`) prints the version of slurm-workflows and checks the setup: the
+  clone and its distance to `origin/main`, the commands of the cluster, and for each project the settings file,
+  the keys of the blueprint, the paths, the git repositories, the micromamba environments, the modules, the rclone
+  remotes and the servers. `--no-network` skips the checks which need the network. A missing key of the blueprint
+  gives a warning. A missing optional key, e.g. `archive_dir` or `untracked_files_dirty`, gives a note.
+- The optional checks file `project_settings/<project>.checks.json` names the requirements of a project which the
+  templates and the settings do not give: the commands and imports of each environment, more modules, the rclone
+  remotes and the servers. Its key `optional_settings` names the optional keys of the project. The file of
+  cochlea-net checks the commands of cochlea-net and MoBIE, the rclone remote, the S3 endpoint and UKON. Its
+  optional keys are `mobie_project`, `bigstitcher_spark_jar` and `repositories.cochlea-stitching`.
+
 ## 0.2.0 - 2026-12-10
 
 ### Added

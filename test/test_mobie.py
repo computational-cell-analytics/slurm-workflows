@@ -233,6 +233,25 @@ class DatasetTest(RcloneStubTest):
         # Parallel transfer jobs only read the local file.
         self.assertEqual(read_file(local_file), local_text)
 
+    def test_s3_copy_of_an_image_view_gets_the_upper_contrast_limit_1400(self):
+        local = dataset_json(["SGN_v3"], "SGN_v3")
+        local["sources"]["PV"] = {"image": {"imageData": {"ome.zarr": {"relativePath": "images/ome-zarr/PV.ome.zarr"}}}}
+        local["views"]["PV"] = mobie.default_view("image", "PV", [0, 65535])
+        local["views"]["default"] = dict(local["views"]["PV"], uiSelectionGroup="bookmark")
+        local_file = write_file(os.path.join(self.mobie_project, DATASET, "dataset.json"), json.dumps(local))
+        local_text = read_file(local_file)
+
+        mobie.add_s3_sources(self.mobie_project, REMOTE, DATASET, ["PV", "SGN_v3"], SERVICE_ENDPOINT)
+
+        views = json.loads(read_file(self.remote_path("dataset.json")))["views"]
+        for name in ["PV", "default"]:
+            self.assertEqual(views[name]["sourceDisplays"][0]["imageDisplay"]["contrastLimits"], [0, 1400])
+        self.assertEqual(views["SGN_v3"], local["views"]["SGN_v3"])
+        self.assertEqual(read_file(local_file), local_text)
+        # Only the uint16 maximum is replaced.
+        view = mobie.default_view("image", "PV", [0, 255])
+        self.assertEqual(mobie.with_contrast_limits(view), view)
+
     def test_repair_builds_the_unlisted_sources_from_the_data(self):
         before = dataset_json(["IHC_v11"], "IHC_v11")
         write_file(self.remote_path("dataset.json"), json.dumps(before))

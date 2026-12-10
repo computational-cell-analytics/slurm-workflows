@@ -31,8 +31,11 @@ OME_ZARR = ".ome.zarr"
 TABLE_FILE = "default.tsv"
 
 # Contrast limits of a rebuilt image source, by the byte size of its unsigned dtype. 1400 replaces
-# the uint16 maximum 65535, as 'mobie_transfer_dataset' does.
+# the uint16 maximum 65535, as `with_contrast_limits()` does.
 CONTRAST_LIMITS = {1: [0, 255], 2: [0, 1400]}
+
+# `mobie` gives a uint16 image the contrast limits [0, 65535], so the image looks dark.
+UINT16_MAX = 65535
 
 # Display and menu of the view which `mobie` creates for a new source.
 DISPLAYS = {"image": "imageDisplay", "segmentation": "segmentationDisplay", "spots": "spotDisplay"}
@@ -470,6 +473,25 @@ def with_s3_address(
     return new_entry
 
 
+def with_contrast_limits(
+    view: dict,
+) -> dict:
+    """Return a copy of a view, in which an image display has the upper contrast limit 1400, not 65535.
+
+    Args:
+        view: Entry of the view in the 'views' of a `dataset.json`.
+
+    Returns:
+        dict: The new view.
+    """
+    new_view = copy.deepcopy(view)
+    for display in new_view.get("sourceDisplays", []):
+        limits = display.get(DISPLAYS["image"], {}).get("contrastLimits")
+        if limits and limits[-1] == UINT16_MAX:
+            limits[-1] = CONTRAST_LIMITS[2][1]
+    return new_view
+
+
 def add_s3_sources(
     mobie_project: str,
     s3_remote: str,
@@ -481,10 +503,11 @@ def add_s3_sources(
 
     Only the named sources and their views are copied. They replace a source of the same name. The
     copy of a source with OME-Zarr data gets the address of the data in the bucket, see
-    `with_s3_address()`. The local `dataset.json` does not change, so that the transfer jobs of other
-    cochleae can run at the same time. If the bucket holds no `dataset.json` yet, the new file also
-    gets the default view of the local file. Afterwards, each mismatch between the S3 file and the
-    data in the bucket is printed.
+    `with_s3_address()`. The copy of a view gets the contrast limits of `with_contrast_limits()`.
+    The local `dataset.json` does not change, so that the jobs of parallel pipelines can run at the
+    same time. If the bucket holds no `dataset.json` yet, the new file also gets the default view of
+    the local file. Afterwards, each mismatch between the S3 file and the data in the bucket is
+    printed.
 
     Args:
         mobie_project: Root of the local MoBIE project.
@@ -500,14 +523,15 @@ def add_s3_sources(
 
     def change(remote):
         if remote is None:
-            default = {"default": local["views"]["default"]} if "default" in local["views"] else {}
+            local_default = local["views"].get("default")
+            default = {} if local_default is None else {"default": with_contrast_limits(local_default)}
             remote = dict(local, sources={}, views=default)
         sources = dict(remote["sources"])
         views = dict(remote["views"])
         for name in names:
             sources[name] = with_s3_address(local["sources"][name], s3_remote, service_endpoint, dataset)
             if name in local["views"]:
-                views[name] = local["views"][name]
+                views[name] = with_contrast_limits(local["views"][name])
         return dict(remote, sources=sources, views=views)
 
     before, after = update_s3_json(mobie_project, f"{s3_remote}/{dataset}/{DATASET_FILE}", change,

@@ -3,6 +3,32 @@
 Each version of slurm-workflows has one section, the newest first.
 The headings of a section set the minimum version increase, see [Versioning](CONTRIBUTING.md#versioning).
 
+## 0.5.0 - 2026-12-10
+
+### Breaking
+
+- `add_s3_dataset.py --source` needs `--service-endpoint`. The S3 copy of each source with OME-Zarr data gets the
+  `ome.zarr.s3` entry with the `s3Address` `<service_endpoint>/<bucket>/<dataset>/<relativePath>`, as
+  `mobie.add_remote_metadata` writes it. The local `dataset.json` does not change.
+
+### Changed
+
+- The templates `mobie_transfer_segmentation` and `mobie_transfer_dataset` do not run `mobie.add_remote_metadata`
+  any more, so the local `dataset.json` gets no `ome.zarr.s3` entry. The S3 `dataset.json` gets it from
+  `add_s3_dataset.py`. The three transfer templates give it `-e <service_endpoint>`.
+- The checks file of cochlea-net does not check the command `mobie.add_remote_metadata` any more.
+- `mobie_transfer_dataset` does not change the local `dataset.json` any more. `add_s3_dataset.py --source` sets the
+  upper contrast limit 65535 of an image view to 1400 in the S3 copy.
+
+### Fixed
+
+- Two transfer jobs at the same time do not fail any more. `mobie.add_remote_metadata` rewrote the `dataset.json`
+  of every dataset of the local MoBIE project, which took up to 3 min. A second transfer job could read a file
+  during the rewrite, and failed with `JSONDecodeError: Expecting value`. A rewrite could also remove a source which
+  a `mobie_add_*` job of another cochlea added at the same time.
+- `add_s3_dataset.py` reads a truncated local JSON file again, up to 5 times, 2 s apart, because `mobie` writes in
+  place. The last error names the file. `--generate local` writes `project.json` through a temporary file.
+
 ## 0.4.0 - 2026-12-10
 
 ### Changed

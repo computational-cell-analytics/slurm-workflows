@@ -18,8 +18,7 @@ source ~/.bashrc
 
 # Local copies of the stains in the MoBIE project. 'mobie_transfer_dataset' copied them to the S3
 # bucket. The n5 of the initial processing is removed later, so the bucket then holds the only copy.
-# The sources stay in dataset.json, and 'mobie.add_remote_metadata' only warns about the missing
-# local copies.
+# The sources stay in dataset.json.
 LOCAL_DIR=<mobie_project>/<cochlea>/images/ome-zarr
 REMOTE_DIR=<s3_remote>/<cochlea>/images/ome-zarr
 

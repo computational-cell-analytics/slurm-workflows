@@ -2,6 +2,7 @@
 # -- coding: utf-8 --
 """Tests of `slurm_workflows/projects/cochlea_net/mobie.py`: the dataset list of the project.json, in the S3
 bucket and local, and the sources of the dataset.json in the S3 bucket."""
+import copy
 import json
 import os
 import tempfile
@@ -152,6 +153,9 @@ class ProjectTest(RcloneStubTest):
 
 DATASET = "M_AMD_000127_L"
 
+# The trailing slash is removed from the address.
+SERVICE_ENDPOINT = "https://s3.example.org/"
+
 SPOT_TABLE = "spot_id\tx\ty\tz\n1.0000\t583.6800\t291.4600\t23.9400\n2.0000\t6.0800\t1527.2200\t1341.0200\n"
 LABEL_TABLE = "label_id\tanchor_x\tanchor_y\tanchor_z\n1\t891.2\t818.8\t41.7\n"
 
@@ -159,6 +163,10 @@ LABEL_TABLE = "label_id\tanchor_x\tanchor_y\tanchor_z\n1\t891.2\t818.8\t41.7\n"
 def segmentation(name):
     return {"segmentation": {"imageData": {"ome.zarr": {"relativePath": f"images/ome-zarr/{name}.ome.zarr"}},
                              "tableData": {"tsv": {"relativePath": f"tables/{name}"}}}}
+
+
+def s3_storage(folder):
+    return {"s3Address": f"https://s3.example.org/bucket/{DATASET}/images/ome-zarr/{folder}.ome.zarr"}
 
 
 def dataset_json(names, default):
@@ -183,11 +191,13 @@ class DatasetTest(RcloneStubTest):
         local["sources"]["SGN_v2"]["segmentation"]["description"] = "new"
         local_file = write_file(os.path.join(self.mobie_project, DATASET, "dataset.json"), json.dumps(local))
 
-        mobie.add_s3_sources(self.mobie_project, REMOTE, DATASET, ["SGN_v2", "SGN_v3"])
+        mobie.add_s3_sources(self.mobie_project, REMOTE, DATASET, ["SGN_v2", "SGN_v3"], SERVICE_ENDPOINT)
 
         remote = json.loads(read_file(self.remote_path("dataset.json")))
         self.assertEqual(sorted(remote["sources"]), ["IHC_v11", "SGN_v2", "SGN_v3"])
-        self.assertEqual(remote["sources"]["SGN_v2"], local["sources"]["SGN_v2"])
+        expected = copy.deepcopy(local["sources"]["SGN_v2"])
+        expected["segmentation"]["imageData"]["ome.zarr.s3"] = s3_storage("SGN_v2")
+        self.assertEqual(remote["sources"]["SGN_v2"], expected)
         self.assertEqual(remote["views"]["default"], dataset_json([], "IHC_v11")["views"]["default"])
         self.assertEqual(json.loads(read_file(local_file)), local)
         self.assertEqual(os.listdir(self.mobie_project), [DATASET])
@@ -196,11 +206,32 @@ class DatasetTest(RcloneStubTest):
         local = dataset_json(["PV", "SGN_v3"], "PV")
         write_file(os.path.join(self.mobie_project, DATASET, "dataset.json"), json.dumps(local))
 
-        mobie.add_s3_sources(self.mobie_project, REMOTE, DATASET, ["PV"])
+        mobie.add_s3_sources(self.mobie_project, REMOTE, DATASET, ["PV"], SERVICE_ENDPOINT)
 
         remote = json.loads(read_file(self.remote_path("dataset.json")))
         self.assertEqual(sorted(remote["sources"]), ["PV"])
         self.assertEqual(remote["views"], {"PV": local["views"]["PV"], "default": local["views"]["default"]})
+
+    def test_s3_copy_of_a_source_gets_the_address_of_its_data(self):
+        local = dataset_json(["IHC_v12-2", "PV"], "PV")
+        # As in mobie.add_remote_metadata, an old address is replaced and the channel is kept.
+        local["sources"]["IHC_v12-2"]["segmentation"]["imageData"]["ome.zarr.s3"] = {"s3Address": "https://old.org/x"}
+        local["sources"]["PV"]["segmentation"]["imageData"]["ome.zarr"] = {
+            "relativePath": "images/ome-zarr/PV_resized.ome.zarr/", "channel": 1}
+        local["sources"]["synapse_v3"] = {"spots": {"tableData": {"tsv": {"relativePath": "tables/synapse_v3"}}}}
+        local_file = write_file(os.path.join(self.mobie_project, DATASET, "dataset.json"), json.dumps(local))
+        local_text = read_file(local_file)
+
+        mobie.add_s3_sources(self.mobie_project, REMOTE, DATASET, ["IHC_v12-2", "PV", "synapse_v3"], SERVICE_ENDPOINT)
+
+        sources = json.loads(read_file(self.remote_path("dataset.json")))["sources"]
+        self.assertEqual(sources["IHC_v12-2"]["segmentation"]["imageData"]["ome.zarr.s3"], s3_storage("IHC_v12-2"))
+        self.assertEqual(sources["PV"]["segmentation"]["imageData"],
+                         {"ome.zarr": local["sources"]["PV"]["segmentation"]["imageData"]["ome.zarr"],
+                          "ome.zarr.s3": dict(s3_storage("PV_resized"), channel=1)})
+        self.assertEqual(sources["synapse_v3"], local["sources"]["synapse_v3"])
+        # Parallel transfer jobs only read the local file.
+        self.assertEqual(read_file(local_file), local_text)
 
     def test_repair_builds_the_unlisted_sources_from_the_data(self):
         before = dataset_json(["IHC_v11"], "IHC_v11")

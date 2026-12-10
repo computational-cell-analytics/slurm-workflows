@@ -49,9 +49,6 @@ for channel in "${CHANNEL_ARR[@]}" ; do
 	fi
 done
 
-# replace maximal intensity reference 65535 with the more reasonable value 1400
-sed -i 's/65535/1400/g' "$INPUT"
-
 module load rclone
 rclone "${RCLONE_OPTIONS[@]}" copyto "$MOBIE_PROJECT"/<cochlea>/images/ome-zarr <s3_remote>/<cochlea>/images/ome-zarr || exit 1
 
@@ -59,8 +56,8 @@ rclone "${RCLONE_OPTIONS[@]}" copyto "$MOBIE_PROJECT"/<cochlea>/images/ome-zarr 
 # local MoBIE project. The local files must not replace them, so only the stains and the name of
 # this cochlea are added. dataset.json comes last, so that the bucket lists a source only after its
 # data is complete.
-# The script gives the S3 copy of each stain the s3Address of its data. Apart from the change of the
-# contrast limits above, the job only reads the local dataset.json, so the transfer jobs of parallel
-# pipelines can run at the same time.
+# The script gives the S3 copy of each stain the s3Address of its data and the upper contrast limit
+# 1400, not 65535. The job only reads the local dataset.json, so the jobs of parallel pipelines can
+# run at the same time.
 python <repo:slurm-workflows>/scripts/add_s3_dataset.py -p "$MOBIE_PROJECT" -r <s3_remote> -d <cochlea> \
 	-e <service_endpoint> --source "${CHANNEL_ARR[@]}"

@@ -49,7 +49,8 @@ def main_add_s3_dataset():
                               help="Copy these sources and their views from the local dataset.json of -d into "
                                    "the dataset.json of the S3 bucket, before the dataset is added to the "
                                    "project.json. A source of the same name is replaced. The copy of a source "
-                                   "with OME-Zarr data gets the s3Address of the data in the bucket. The local "
+                                   "with OME-Zarr data gets the s3Address of the data in the bucket. The copy of "
+                                   "an image view gets the upper contrast limit 1400, not 65535. The local "
                                    "dataset.json does not change. Needs -e.")
     dataset_mode.add_argument("--repair", action="store_true",
                               help="Add a source to the S3 dataset.json of -d for each data folder which no "

@@ -42,6 +42,13 @@ REMOVE_TREE_BLOCK = (
 )
 RM_COMMAND = re.compile(r"^[^#\n]*\brm\s", re.MULTILINE)
 
+# A command which rewrites the dataset.json of every dataset of the local MoBIE project. A job of a
+# parallel pipeline which reads one of these files at the same time fails.
+WHOLE_PROJECT_COMMAND = re.compile(r"^[^#\n]*\bmobie\.add_remote_metadata\b", re.MULTILINE)
+
+# A command which writes the local MoBIE project: an in-place edit or a command of `mobie`.
+LOCAL_PROJECT_WRITE = re.compile(r"^[^#\n]*(\bsed\s+(-\w*\s+)*-i|\bmobie\.\w)", re.MULTILINE)
+
 SETTINGS = {
     "user_address": "me@example.org",
     "academic_id": "",
@@ -231,6 +238,31 @@ class RemoveTreeTest(unittest.TestCase):
                 content = read_file(template)
                 self.assertIn(REMOVE_TREE_BLOCK, content)
                 self.assertIsNone(RM_COMMAND.search(content.replace(REMOVE_TREE_BLOCK, "")))
+
+
+class ParallelPipelineTest(unittest.TestCase):
+
+    def test_no_template_rewrites_the_whole_mobie_project(self):
+        templates = glob.glob(os.path.join(REPOSITORY_DIR, "templates", "*", "*.template"))
+        self.assertGreater(len(templates), 2)
+        for template in templates:
+            with self.subTest(template=os.path.basename(template)):
+                self.assertIsNone(WHOLE_PROJECT_COMMAND.search(read_file(template)))
+
+    def test_transfer_templates_only_read_the_local_mobie_project(self):
+        templates = glob.glob(os.path.join(REPOSITORY_DIR, "templates", "*", "mobie_transfer_*.template"))
+        self.assertEqual(len(templates), 3)
+        for template in templates:
+            with self.subTest(template=os.path.basename(template)):
+                self.assertIsNone(LOCAL_PROJECT_WRITE.search(read_file(template)))
+
+    def test_patterns_find_the_commands(self):
+        self.assertIsNotNone(WHOLE_PROJECT_COMMAND.search("x\nmobie.add_remote_metadata -s <e> -i <p> || exit 1\n"))
+        self.assertIsNone(WHOLE_PROJECT_COMMAND.search("# 'mobie.add_remote_metadata' is not run\n"))
+        for line in ["sed -i 's/65535/1400/g' \"$INPUT\"", "sed -E -i 's/a/b/' f", "\tmobie.add_image --root p"]:
+            self.assertIsNotNone(LOCAL_PROJECT_WRITE.search(f"x\n{line}\n"), line)
+        for line in ["# mobie.add_image writes it", "sed 's/a/b/' f", "MOBIE_PROJECT=<mobie_project>"]:
+            self.assertIsNone(LOCAL_PROJECT_WRITE.search(f"x\n{line}\n"), line)
 
 
 class MailTypeTest(unittest.TestCase):

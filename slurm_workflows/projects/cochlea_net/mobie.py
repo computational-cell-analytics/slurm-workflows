@@ -8,10 +8,12 @@ datasets and the sources of every local MoBIE project, so a local file must not 
 MoBIE names the viewer and its data format. `mobie` names the Python package of mobie-utils-python,
 which writes the data of a MoBIE project.
 """
+import copy
 import csv
 import io
 import json
 import os
+import posixpath
 import re
 import shutil
 import subprocess
@@ -413,23 +415,83 @@ def check_s3_datasets(
     print(f"{mismatches} of {len(datasets)} datasets have a mismatch.")
 
 
+def s3_address(
+    s3_remote: str,
+    service_endpoint: str,
+    dataset: str,
+    path: str,
+) -> str:
+    """Return the address from which MoBIE reads the OME-Zarr data of a source in the S3 bucket.
+
+    The rule is the same as in 'mobie.add_remote_metadata'.
+
+    Args:
+        s3_remote: rclone remote and bucket, in the form 'remote:bucket'.
+        service_endpoint: URL of the S3 service, e.g. 'https://s3.fs.gwdg.de'.
+        dataset: Name of the dataset.
+        path: The OME-Zarr folder, relative to the dataset folder.
+
+    Returns:
+        str: The address, e.g. 'https://s3.fs.gwdg.de/bucket/<dataset>/images/ome-zarr/PV.ome.zarr'.
+    """
+    bucket_path = s3_remote.split(":", 1)[1]
+    return f"{service_endpoint.rstrip('/')}/{bucket_path}/{posixpath.normpath(f'{dataset}/{path}')}"
+
+
+def with_s3_address(
+    entry: dict,
+    s3_remote: str,
+    service_endpoint: str,
+    dataset: str,
+) -> dict:
+    """Return a copy of a source entry, in which the OME-Zarr data also has its address in the S3 bucket.
+
+    The 'ome.zarr.s3' entry comes from the 'relativePath' of the 'ome.zarr' entry and replaces an
+    existing one, as in 'mobie.add_remote_metadata'. An entry without 'ome.zarr' data, e.g. a spot
+    source, does not change.
+
+    Args:
+        entry: Entry of the source in the 'sources' of a `dataset.json`.
+        s3_remote: rclone remote and bucket, in the form 'remote:bucket'.
+        service_endpoint: URL of the S3 service, e.g. 'https://s3.fs.gwdg.de'.
+        dataset: Name of the dataset.
+
+    Returns:
+        dict: The new entry.
+    """
+    new_entry = copy.deepcopy(entry)
+    image_data = next(iter(new_entry.values()), {}).get("imageData", {})
+    storage = image_data.get("ome.zarr")
+    if storage is not None:
+        s3_storage = {"s3Address": s3_address(s3_remote, service_endpoint, dataset, storage["relativePath"])}
+        if "channel" in storage:
+            s3_storage["channel"] = storage["channel"]
+        image_data["ome.zarr.s3"] = s3_storage
+    return new_entry
+
+
 def add_s3_sources(
     mobie_project: str,
     s3_remote: str,
     dataset: str,
     names: list,
+    service_endpoint: str,
 ) -> None:
     """Copy sources of the local `dataset.json` into the `dataset.json` of the S3 bucket.
 
-    Only the named sources and their views are copied. They replace a source of the same name. If
-    the bucket holds no `dataset.json` yet, the new file also gets the default view of the local
-    file. Afterwards, each mismatch between the S3 file and the data in the bucket is printed.
+    Only the named sources and their views are copied. They replace a source of the same name. The
+    copy of a source with OME-Zarr data gets the address of the data in the bucket, see
+    `with_s3_address()`. The local `dataset.json` does not change, so that the transfer jobs of other
+    cochleae can run at the same time. If the bucket holds no `dataset.json` yet, the new file also
+    gets the default view of the local file. Afterwards, each mismatch between the S3 file and the
+    data in the bucket is printed.
 
     Args:
         mobie_project: Root of the local MoBIE project.
         s3_remote: rclone remote and bucket, in the form 'remote:bucket'.
         dataset: Name of the dataset.
         names: Names of the sources to copy.
+        service_endpoint: URL of the S3 service, e.g. 'https://s3.fs.gwdg.de'.
     """
     local = read_json(os.path.join(mobie_project, dataset, DATASET_FILE))
     missing = [name for name in names if name not in local["sources"]]
@@ -443,7 +505,7 @@ def add_s3_sources(
         sources = dict(remote["sources"])
         views = dict(remote["views"])
         for name in names:
-            sources[name] = local["sources"][name]
+            sources[name] = with_s3_address(local["sources"][name], s3_remote, service_endpoint, dataset)
             if name in local["views"]:
                 views[name] = local["views"][name]
         return dict(remote, sources=sources, views=views)
@@ -534,9 +596,8 @@ def rebuild_source(
                            "tableData": table_data, "unit": "micrometer"}}
         return entry, default_view("spots", name)
 
-    bucket_path = s3_remote.split(":", 1)[1]
     image_data = {"ome.zarr": {"relativePath": image_path},
-                  "ome.zarr.s3": {"s3Address": f"{service_endpoint.rstrip('/')}/{bucket_path}/{dataset}/{image_path}"}}
+                  "ome.zarr.s3": {"s3Address": s3_address(s3_remote, service_endpoint, dataset, image_path)}}
 
     if columns:
         if "label_id" not in columns:

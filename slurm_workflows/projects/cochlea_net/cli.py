@@ -48,13 +48,15 @@ def main_add_s3_dataset():
     dataset_mode.add_argument("-s", "--source", type=str, nargs="+", default=None,
                               help="Copy these sources and their views from the local dataset.json of -d into "
                                    "the dataset.json of the S3 bucket, before the dataset is added to the "
-                                   "project.json. A source of the same name is replaced.")
+                                   "project.json. A source of the same name is replaced. The copy of a source "
+                                   "with OME-Zarr data gets the s3Address of the data in the bucket. The local "
+                                   "dataset.json does not change. Needs -e.")
     dataset_mode.add_argument("--repair", action="store_true",
                               help="Add a source to the S3 dataset.json of -d for each data folder which no "
                                    "source lists. The entry is built from the data in the bucket.")
     parser.add_argument("-e", "--service-endpoint", type=str, default=None,
                         help="URL of the S3 service, the setting service_endpoint, e.g. https://s3.fs.gwdg.de. "
-                             "Needed for --repair.")
+                             "Needed for --source and --repair.")
     parser.add_argument("--default-view", type=str, default=None,
                         help="With --repair: the source whose view becomes the default view of the dataset.")
     parser.add_argument("-o", "--output", type=str, default=None,
@@ -67,10 +69,12 @@ def main_add_s3_dataset():
         parser.error("-r is needed, unless --generate local is given.")
     if (args.source or args.repair) and args.dataset is None:
         parser.error("--source and --repair need -d.")
-    if args.repair and args.service_endpoint is None:
-        parser.error("--repair needs -e.")
-    if not args.repair and (args.service_endpoint or args.default_view or args.output):
-        parser.error("-e, --default-view and -o need --repair.")
+    if (args.source or args.repair) and args.service_endpoint is None:
+        parser.error("--source and --repair need -e.")
+    if args.service_endpoint and not (args.source or args.repair):
+        parser.error("-e needs --source or --repair.")
+    if not args.repair and (args.default_view or args.output):
+        parser.error("--default-view and -o need --repair.")
 
     try:
         if args.check:
@@ -85,7 +89,7 @@ def main_add_s3_dataset():
         else:
             # The dataset.json comes first, so that the project.json lists the dataset only with its sources.
             if args.source:
-                add_s3_sources(args.mobie_project, args.s3_remote, args.dataset, args.source)
+                add_s3_sources(args.mobie_project, args.s3_remote, args.dataset, args.source, args.service_endpoint)
             add_s3_dataset(args.mobie_project, args.s3_remote, args.dataset)
     except (FileNotFoundError, ValueError) as exc:
         sys.exit(str(exc))

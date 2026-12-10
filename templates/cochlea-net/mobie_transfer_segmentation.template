@@ -23,9 +23,8 @@ INPUT=<mobie_project>/<cochlea>/images/ome-zarr/<prediction_dir>.ome.zarr
 DATASET_FILE=<mobie_project>/<cochlea>/dataset.json
 TABLE_FILE=<mobie_project>/<cochlea>/tables/<prediction_dir>/default.tsv
 
-# The settings hold the rclone remote in the form remote:bucket. Only the bucket name is needed here.
+# The check before the submission reads the rclone remote from this variable.
 S3_REMOTE=<s3_remote>
-BUCKET_NAME="${S3_REMOTE#*:}"
 
 # The OME-Zarr has 1k to 9k chunks. The latency of each chunk limits the rate, not the CPU or
 # the bandwidth, so more parallel transfers give a higher rate. The stats give one line per minute
@@ -42,10 +41,6 @@ for path in "$INPUT" "$DATASET_FILE" "$TABLE_FILE" ; do
 	fi
 done
 
-# The remote metadata points the sources of the project at the bucket. It rewrites dataset.json,
-# so it runs before the transfer.
-mobie.add_remote_metadata -s <service_endpoint> -b "$BUCKET_NAME" -i "$MOBIE_PROJECT" || exit 1
-
 # Only the new segmentation is transferred. The image data is handled by 'mobie_transfer_dataset'.
 # A table of the bucket which was enriched after the last transfer is overwritten here.
 module load rclone
@@ -55,5 +50,7 @@ rclone copyto "$TABLE_FILE" <s3_remote>/<cochlea>/tables/<prediction_dir>/defaul
 # The dataset.json of the S3 bucket lists the sources of every local MoBIE project. The local file
 # must not replace it, so only this segmentation is added. dataset.json comes last, so that the
 # bucket lists the source only after its data is complete.
+# The script gives the S3 copy of the source the s3Address of its data. The job only reads the local
+# dataset.json, so the transfer jobs of parallel pipelines can run at the same time.
 python <repo:slurm-workflows>/scripts/add_s3_dataset.py -p "$MOBIE_PROJECT" -r <s3_remote> -d <cochlea> \
-	--source <prediction_dir>
+	-e <service_endpoint> --source <prediction_dir>

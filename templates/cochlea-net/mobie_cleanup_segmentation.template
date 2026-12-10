@@ -18,7 +18,7 @@ source ~/.bashrc
 
 # Local copy of the segmentation in the MoBIE project. 'mobie_transfer_segmentation' copied it to
 # the S3 bucket, and 'mobie_add_segmentation' can rebuild it from segmentation.zarr. The source
-# stays in dataset.json, and 'mobie.add_remote_metadata' only warns about the missing local copy.
+# stays in dataset.json.
 INPUT=<mobie_project>/<cochlea>/images/ome-zarr/<prediction_dir>.ome.zarr
 REMOTE=<s3_remote>/<cochlea>/images/ome-zarr/<prediction_dir>.ome.zarr
 

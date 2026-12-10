@@ -100,8 +100,7 @@ The file of cochlea-net, `project_settings/cochlea-net.checks.json`:
                          "flamingo_tools.transfer_data"]
         },
         "<mobie_environment>": {
-            "commands": ["mobie.add_image", "mobie.add_segmentation", "mobie.add_spots",
-                         "mobie.add_remote_metadata"]
+            "commands": ["mobie.add_image", "mobie.add_segmentation", "mobie.add_spots"]
         }
     },
     "optional_settings": ["mobie_project", "bigstitcher_spark_jar", "repositories.cochlea-stitching",

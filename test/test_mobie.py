@@ -5,6 +5,7 @@ bucket and local, and the sources of the dataset.json in the S3 bucket."""
 import copy
 import json
 import os
+import re
 import tempfile
 import unittest
 from unittest import mock
@@ -149,6 +150,53 @@ class ProjectTest(RcloneStubTest):
         self.assertEqual(local["datasets"], ["G_EK_000049_L", "M_AMD_000058_L"])
         self.assertEqual(other_entries(local), other_entries(PROJECT))
         self.assertEqual(read_file(self.remote_file), bucket_before)
+        self.assertEqual(sorted(os.listdir(self.mobie_project)),
+                         ["G_EK_000049_L", "M_AMD_000058_L", "no_dataset", "project.json"])
+
+
+class JsonFileTest(unittest.TestCase):
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = os.path.join(self.tmp.name, "dataset.json")
+
+    def test_read_during_a_write_of_mobie_reads_again(self):
+        # mobie truncates the file first, then writes the content.
+        write_file(self.path, "")
+
+        with mock.patch.object(mobie.time, "sleep", side_effect=lambda _: write_file(self.path, '{"a": 1}')) as sleep:
+            self.assertEqual(mobie.read_json(self.path), {"a": 1})
+
+        self.assertEqual(sleep.call_count, 1)
+
+    def test_invalid_file_names_the_file(self):
+        write_file(self.path, '{"a": ')
+
+        with mock.patch.object(mobie.time, "sleep") as sleep:
+            with self.assertRaisesRegex(ValueError, f"^{re.escape(self.path)} holds no valid JSON"):
+                mobie.read_json(self.path)
+
+        self.assertEqual(sleep.call_count, mobie.READ_ATTEMPTS - 1)
+
+    def test_write_replaces_the_file_at_once(self):
+        write_file(self.path, '{"a": 1}')
+
+        with mock.patch.object(mobie.os, "replace", wraps=os.replace) as replace:
+            mobie.write_json(self.path, {"b": 2})
+
+        self.assertEqual(replace.call_args[0][1], self.path)
+        self.assertEqual(json.loads(read_file(self.path)), {"b": 2})
+        self.assertEqual(os.listdir(self.tmp.name), ["dataset.json"])
+
+    def test_failed_write_keeps_the_file(self):
+        write_file(self.path, '{"a": 1}')
+
+        with self.assertRaises(TypeError):
+            mobie.write_json(self.path, {"b": object()})
+
+        self.assertEqual(read_file(self.path), '{"a": 1}')
+        self.assertEqual(os.listdir(self.tmp.name), ["dataset.json"])
 
 
 DATASET = "M_AMD_000127_L"

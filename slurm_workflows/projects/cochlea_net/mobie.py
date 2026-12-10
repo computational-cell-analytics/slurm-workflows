@@ -17,9 +17,14 @@ import posixpath
 import re
 import shutil
 import subprocess
+import time
 from typing import Optional
 
 PROJECT_FILE = "project.json"
+
+# Reads of a JSON file, and the delay between them in seconds, see `read_json()`.
+READ_ATTEMPTS = 5
+READ_DELAY = 2
 
 # A dataset is a top-level folder of the project which holds this file.
 DATASET_FILE = "dataset.json"
@@ -76,17 +81,44 @@ def rclone(
 def read_json(
     path: str,
 ) -> dict:
-    with open(path, "r") as myfile:
-        return json.load(myfile)
+    """Read a JSON file, which a `mobie` job of a parallel pipeline can write at the same time.
+
+    `mobie` writes a metadata file in place, so a read during the write gives an empty or a
+    truncated file. The write takes milliseconds, so the file is read again after `READ_DELAY`.
+
+    Args:
+        path: Path of the file.
+
+    Returns:
+        dict: The content.
+
+    Raises:
+        ValueError: If the file holds no valid JSON after `READ_ATTEMPTS` reads.
+    """
+    for attempt in range(1, READ_ATTEMPTS + 1):
+        try:
+            with open(path, "r") as myfile:
+                return json.load(myfile)
+        except ValueError as exc:
+            if attempt == READ_ATTEMPTS:
+                raise ValueError(f"{path} holds no valid JSON after {READ_ATTEMPTS} reads: {exc}")
+            time.sleep(READ_DELAY)
 
 
 def write_json(
     path: str,
     content: dict,
 ) -> None:
-    # Same format as 'write_metadata' of `mobie`, so that a file changes only by its content.
-    with open(path, "w") as myfile:
-        json.dump(content, myfile, indent=2, sort_keys=True)
+    # Same format as 'write_metadata' of `mobie`, so that a file changes only by its content. The
+    # rename replaces the file at once, so a job which reads it never sees a part of it.
+    tmp_path = f"{path}.{os.getpid()}.tmp"
+    try:
+        with open(tmp_path, "w") as myfile:
+            json.dump(content, myfile, indent=2, sort_keys=True)
+        os.replace(tmp_path, path)
+    finally:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
 
 
 def set_datasets(

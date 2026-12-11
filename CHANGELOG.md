@@ -3,6 +3,14 @@
 Each version of slurm-workflows has one section, the newest first.
 The headings of a section set the minimum version increase, see [Versioning](CONTRIBUTING.md#versioning).
 
+## 0.5.1 - 2026-12-11
+
+### Fixed
+
+- `mobie_transfer_segmentation` transfers the OME-Zarr with `rclone sync` instead of `rclone copyto`. A rerun of a
+  segmentation with the same name now removes the chunks of the earlier result from the S3 bucket. Before, a chunk
+  which is empty in the new result kept the labels of the earlier result.
+
 ## 0.5.0 - 2026-12-10
 
 ### Breaking

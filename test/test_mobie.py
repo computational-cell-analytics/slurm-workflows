@@ -16,13 +16,16 @@ from slurm_workflows.projects.cochlea_net import mobie
 
 REMOTE = "remote:bucket"
 
-# Maps 'remote:bucket/<path>' to '$STUB_BUCKET/<path>'. Supports 'copyto', 'cat', the 'lsf --files-only' of
-# s3_datasets() and the 'lsf --max-depth 3' of s3_data(). The last argument of 'lsf' is the remote.
+# Maps 'remote:bucket/<path>' to '$STUB_BUCKET/<path>'. Supports 'copyto', 'sync', 'cat', the 'lsf --files-only'
+# of s3_datasets() and the 'lsf --max-depth 3' of s3_data(). The last argument of 'lsf' is the remote. 'sync'
+# removes the destination first, so that it holds no file which the source does not have.
 RCLONE_STUB = f"""#!/bin/bash
 to_local() {{ echo "${{1/#{REMOTE}/$STUB_BUCKET}}"; }}
 while [[ "$1" == --* ]] ; do shift ; done
 case "$1" in
     copyto) mkdir -p "$(dirname "$(to_local "$3")")" && cp -rT "$(to_local "$2")" "$(to_local "$3")" ;;
+    sync) rm -rf "$(to_local "$3")" && mkdir -p "$(dirname "$(to_local "$3")")" &&
+        cp -rT "$(to_local "$2")" "$(to_local "$3")" ;;
     cat) cat "$(to_local "$2")" ;;
     lsf)
         cd "$(to_local "${{@: -1}}")" || exit 3

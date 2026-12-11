@@ -43,8 +43,12 @@ done
 
 # Only the new segmentation is transferred. The image data is handled by 'mobie_transfer_dataset'.
 # A table of the bucket which was enriched after the last transfer is overwritten here.
+# 'sync' also removes each file of the S3 copy which the local copy does not have. A chunk which is
+# empty in a new result is not written, so 'copyto' would keep the chunk of an earlier result.
+# The table folder is not synchronized, because other tables, e.g. object measures, exist only in
+# the bucket.
 module load rclone
-rclone "${RCLONE_OPTIONS[@]}" copyto "$INPUT" <s3_remote>/<cochlea>/images/ome-zarr/<prediction_dir>.ome.zarr || exit 1
+rclone "${RCLONE_OPTIONS[@]}" sync "$INPUT" <s3_remote>/<cochlea>/images/ome-zarr/<prediction_dir>.ome.zarr || exit 1
 rclone copyto "$TABLE_FILE" <s3_remote>/<cochlea>/tables/<prediction_dir>/default.tsv || exit 1
 
 # The dataset.json of the S3 bucket lists the sources of every local MoBIE project. The local file

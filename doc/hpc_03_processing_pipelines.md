@@ -343,6 +343,10 @@ Use the option `--group` to deploy such a template on its own with `--input`.
 A MoBIE source is built from scratch, so a second run drops every entry which was added to its table
 afterwards, such as a tonotopic mapping.
 The deploy step refuses to rebuild an existing table, unless `--force` is given.
+The transfer makes the S3 copy of the segmentation equal to the local copy, so a rerun removes the chunks of the
+earlier result from the bucket.
+The other tables of the source in the bucket stay, e.g. the object measures.
+Compute them again after a rerun.
 
 A step can also need an input which no step of the chain produces.
 The `synapses` pipeline needs an IHC segmentation, which the `ihc` pipeline produced earlier: the

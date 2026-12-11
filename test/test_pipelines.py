@@ -10,13 +10,14 @@ import io
 import json
 import os
 import re
+import sys
 import tempfile
 import unittest
 
 from slurm_workflows.pipelines import load_pipeline, resolve_pipeline
 from slurm_workflows.projects.cochlea_net import deployment
 from slurm_workflows.templates import TEMPLATE_SUFFIX, project_of_template, render_template, step_template
-from stubs import TEMPLATE_DIR, read_file, run, write_executable, write_file
+from stubs import REPOSITORY_DIR, TEMPLATE_DIR, read_file, run, write_executable, write_file
 from test_mobie import RCLONE_STUB, REMOTE
 
 SETTINGS = {"mobie_project": "/path/to/mobie_project"}
@@ -114,7 +115,8 @@ class SelectStepsTest(unittest.TestCase):
 
 
 class S3TemplateTest(unittest.TestCase):
-    """Run the rendered `download_image` and `cleanup_input` jobs against the rclone stub of `test_mobie.py`."""
+    """Run the rendered `download_image`, `cleanup_input` and `mobie_transfer_segmentation` jobs against the
+    rclone stub of `test_mobie.py`."""
 
     COCHLEA = "M_LR_000226_R"
 
@@ -126,6 +128,8 @@ class S3TemplateTest(unittest.TestCase):
         bin_dir = os.path.join(self.tmp.name, "stub_bin")
         os.makedirs(bin_dir)
         write_executable(os.path.join(bin_dir, "rclone"), RCLONE_STUB)
+        # The transfer jobs call 'python' for add_s3_dataset.py.
+        os.symlink(sys.executable, os.path.join(bin_dir, "python"))
         self.env = {"PATH": os.pathsep.join([bin_dir, "/usr/bin", "/bin"]), "STUB_BUCKET": self.bucket,
                     "HOME": self.tmp.name}
 
@@ -151,14 +155,47 @@ class S3TemplateTest(unittest.TestCase):
     def write_dataset(self):
         write_file(os.path.join(self.bucket, self.COCHLEA, "dataset.json"), json.dumps({"sources": self.sources}))
 
-    def run_step(self, step, stain, cochlea_data="", input_key=""):
+    def run_step(self, step, stain, cochlea_data="", input_key="", **extra_values):
         values = {"job_name": "job", "user_address": "a", "account_name": "b",
                   "data_dir": self.data_dir, "cochlea": self.COCHLEA, "cochlea_data": cochlea_data,
                   "input_key": input_key, "s3_remote": REMOTE, "stain": stain, "time": "01:00:00", "mem": "1G"}
+        values.update(extra_values)
         sbatch_file = os.path.join(self.tmp.name, f"{step}.sbatch")
         with contextlib.redirect_stdout(io.StringIO()):
             render_template(step_template(TEMPLATE_DIR, step), sbatch_file, values)
         return run(["bash", sbatch_file], env=self.env).returncode
+
+    def test_segmentation_transfer_removes_stale_chunks(self):
+        # A chunk which is empty in a new result is not written, so the bucket must not keep the chunk of an
+        # earlier result of the same name.
+        name = "IHC_v11"
+        mobie_project = os.path.join(self.tmp.name, "mobie_project")
+        image_path = f"images/ome-zarr/{name}.ome.zarr"
+        local_dataset = os.path.join(mobie_project, self.COCHLEA)
+        write_file(os.path.join(local_dataset, image_path, "s0", ".zarray"))
+        write_file(os.path.join(local_dataset, image_path, "s0", "0", "0", "0"), "new")
+        write_file(os.path.join(local_dataset, "tables", name, "default.tsv"), "label_id")
+        source = {"segmentation": {"imageData": {"ome.zarr": {"relativePath": image_path}},
+                                   "tableData": {"tsv": {"relativePath": f"tables/{name}"}}}}
+        write_file(os.path.join(local_dataset, "dataset.json"), json.dumps({"sources": {name: source}, "views": {}}))
+
+        write_file(os.path.join(self.bucket, "project.json"), json.dumps({"datasets": [self.COCHLEA]}))
+        write_file(os.path.join(self.bucket, self.COCHLEA, "dataset.json"),
+                   json.dumps({"sources": {name: source}, "views": {}}))
+        bucket_image = os.path.join(self.bucket, self.COCHLEA, image_path)
+        write_file(os.path.join(bucket_image, "s0", "0", "0", "0"), "old")
+        write_file(os.path.join(bucket_image, "s0", "1", "0", "0"), "old")
+
+        repository = {"repo:slurm-workflows": REPOSITORY_DIR}
+        returncode = self.run_step("mobie_transfer_segmentation", "", mobie_project=mobie_project,
+                                   prediction_dir=name, mobie_environment="mobie",
+                                   service_endpoint="https://s3.example.org", **repository)
+
+        self.assertEqual(returncode, 0)
+        self.assertFalse(os.path.exists(os.path.join(bucket_image, "s0", "1")))
+        self.assertEqual(read_file(os.path.join(bucket_image, "s0", "0", "0", "0")), "new")
+        remote_dataset = json.loads(read_file(os.path.join(self.bucket, self.COCHLEA, "dataset.json")))
+        self.assertIn("ome.zarr.s3", remote_dataset["sources"][name]["segmentation"]["imageData"])
 
     def test_download(self):
         self.add_to_bucket("PV")

@@ -220,6 +220,7 @@ The deploy step takes each value from the first of these sources:
 The grid search of cochlea-net writes the watershed parameter file if its model is the checkpoint file, e.g.
 `<model folder>/best.pt`.
 The dry run shows the values in the line `Placeholder values of <sbatch script>`.
+If a default replaces a value of an IHC model, the deployment prints a note.
 If the watershed parameter file does not exist, but a file with a similar name does, the deployment stops with an
 error. Examples are `best_best_params.txt`, and the files of a grid search with the model folder as its model:
 `<model folder>_best_params.json` next to the folder, or `_best_params.json` in it for a path which ends in `/`.

@@ -238,6 +238,31 @@ class ResolveInputTest(unittest.TestCase):
                 self.assertEqual([values[f"ihc_{key}"] for key in self.WATERSHED_VALUES], expected)
                 self.assertNotIn("default", notes)
 
+    def test_watershed_defaults_give_a_note_for_ihc(self):
+        models = self.watershed_model()
+        values, notes = self.ihc_step(step="segment_IHC", models=models)
+        self.assertEqual(values["ihc_distance_smoothing"], self.module.WATERSHED_DEFAULTS["IHC"]["distance_smoothing"])
+        self.assertIn(f"the watershed parameter file {models['IHC']['IHC_v11']}/best_best_params.json does not "
+                      "exist", notes)
+        self.assertIn("distance_smoothing 0.6", notes)
+
+        # The parameters replace every default, so no default is left for the note.
+        values, notes = self.ihc_step(step="segment_IHC", models=models, ihc_center_distance_threshold="0.3",
+                                      ihc_boundary_distance_threshold="0.5", ihc_distance_smoothing="1.0")
+        self.assertEqual(values["ihc_distance_smoothing"], "1.0")
+        self.assertNotIn("default", notes)
+
+        _, notes = self.ihc_step(step="segment_IHC")
+        self.assertIn("the model /path/to/model does not exist", notes)
+
+        # SGN gets the defaults without a note.
+        settings = {"data_dir": self.tmp.name, "models": {"SGN": {"SGN_v3": "/path/to/model"}}}
+        parameters = {"data_dir": self.tmp.name, "cochlea": self.COCHLEA, "sgn_version": "SGN_v3"}
+        values, _, notes, _ = self.module.prepare_step(settings, parameters,
+                                                       step_template(TEMPLATE_DIR, "segment_SGN"), deploy_args())
+        self.assertEqual(values["sgn_distance_smoothing"], self.module.WATERSHED_DEFAULTS["SGN"]["distance_smoothing"])
+        self.assertNotIn("default", " ".join(notes))
+
     def test_watershed_file_with_a_similar_name(self):
         # The jobs got the defaults without a message.
         with self.assertRaisesRegex(ValueError, "best_best_params.txt"):

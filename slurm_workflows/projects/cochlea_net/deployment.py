@@ -120,6 +120,9 @@ CHECKPOINT_FILE = "best.pt"
 # '<checkpoint without extension>' + WATERSHED_PARAMETER_SUFFIX, e.g. 'best_best_params.json' for 'best.pt'.
 WATERSHED_PARAMETER_SUFFIX = "_best_params.json"
 
+# The segment step of these groups gives a note if a default replaces a watershed value of the model.
+WATERSHED_NOTE_GROUPS = ("IHC",)
+
 # Watershed defaults, used if the model has no parameter file, see `watershed_parameter_file()`.
 WATERSHED_DEFAULTS = {
     # default for SGN_v2
@@ -1195,9 +1198,17 @@ def prepare_step(
         template_placeholders = placeholders_in(myfile.read())
     if group is not None and f"{group.lower()}_{WATERSHED_PLACEHOLDER}" in template_placeholders:
         # A parameter overrides a watershed value of the model, e.g. to tune one cochlea.
-        model_values = watershed_parameters(placeholder_values["model"])
+        model = placeholder_values["model"]
+        model_values = watershed_parameters(model)
         if model_values is None:
             model_values = dict(WATERSHED_DEFAULTS.get(group, {}))
+            defaults = {key: value for key, value in model_values.items()
+                        if f"{group.lower()}_{key}" not in placeholder_values}
+            if defaults and group in WATERSHED_NOTE_GROUPS:
+                reason = (f"the watershed parameter file {watershed_parameter_file(model)} does not exist"
+                          if os.path.exists(model) else f"the model {model} does not exist")
+                default_text = ", ".join(f"{key} {value}" for key, value in defaults.items())
+                notes.append(f"{step_name}: {reason}, so the job uses the defaults of {group}: {default_text}.")
         for key, value in model_values.items():
             placeholder_values.setdefault(f"{group.lower()}_{key}", value)
     if group is not None and f"{group.lower()}_{MASK_PLACEHOLDER}" in template_placeholders:

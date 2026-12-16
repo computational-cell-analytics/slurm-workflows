@@ -113,7 +113,14 @@ SPARK_JAR_KEY = "bigstitcher_spark_jar"
 # 'repo:cochlea-stitching', and the archive records its git hash.
 STITCHING_REPOSITORY = "cochlea-stitching"
 
-# Watershed defaults, used if the model directory has no 'best_best_params.json'.
+# cochlea-net loads this checkpoint from a model folder.
+CHECKPOINT_FILE = "best.pt"
+
+# The grid search of cochlea-net writes the watershed values of a checkpoint to
+# '<checkpoint without extension>' + WATERSHED_PARAMETER_SUFFIX, e.g. 'best_best_params.json' for 'best.pt'.
+WATERSHED_PARAMETER_SUFFIX = "_best_params.json"
+
+# Watershed defaults, used if the model has no parameter file, see `watershed_parameter_file()`.
 WATERSHED_DEFAULTS = {
     # default for SGN_v2
     "SGN": {"center_distance_threshold": "0.4",
@@ -267,23 +274,40 @@ def select_steps(
     return steps + cleanup_steps
 
 
+def watershed_parameter_file(
+    model_path: str,
+) -> str:
+    """Return the path of the watershed parameter file of a trained model.
+
+    The name is the one of the grid search of cochlea-net: the checkpoint without its extension, with
+    `WATERSHED_PARAMETER_SUFFIX`. The checkpoint of a model folder is `CHECKPOINT_FILE`.
+
+    Args:
+        model_path: Path of the trained model, a checkpoint folder or a model file.
+
+    Returns:
+        str: '<folder>/best_best_params.json' for a model folder, '<name>_best_params.json' next to a model file
+            '<name>.pt'.
+    """
+    checkpoint = os.path.join(model_path, CHECKPOINT_FILE) if os.path.isdir(model_path) else model_path
+    return os.path.splitext(checkpoint)[0] + WATERSHED_PARAMETER_SUFFIX
+
+
 def watershed_parameters(
     model_path: str,
-    group: str,
-) -> dict:
+) -> Optional[dict]:
     """Read the watershed parameters of a trained model.
 
     Args:
-        model_path: Path of the trained model.
-        group: Model group, 'SGN' or 'IHC'.
+        model_path: Path of the trained model, a checkpoint folder or a model file.
 
     Returns:
-        dict: Watershed parameters. The defaults of the group are used if the model has no `best_best_params.json`.
+        dict: Watershed parameters of the file of `watershed_parameter_file()`, or None if the file does not exist.
     """
-    parameter_file = os.path.join(model_path, "best_best_params.json")
+    parameter_file = watershed_parameter_file(model_path)
 
     if not os.path.exists(parameter_file):
-        return dict(WATERSHED_DEFAULTS.get(group, {}))
+        return None
 
     with open(parameter_file, "r") as myfile:
         parameters = json.load(myfile)["params"]
@@ -1149,7 +1173,10 @@ def prepare_step(
         template_placeholders = placeholders_in(myfile.read())
     if group is not None and f"{group.lower()}_{WATERSHED_PLACEHOLDER}" in template_placeholders:
         # A parameter overrides a watershed value of the model, e.g. to tune one cochlea.
-        for key, value in watershed_parameters(placeholder_values["model"], group).items():
+        model_values = watershed_parameters(placeholder_values["model"])
+        if model_values is None:
+            model_values = dict(WATERSHED_DEFAULTS.get(group, {}))
+        for key, value in model_values.items():
             placeholder_values.setdefault(f"{group.lower()}_{key}", value)
     if group is not None and f"{group.lower()}_{MASK_PLACEHOLDER}" in template_placeholders:
         placeholder_values.update(mask_parameters(placeholder_values, group.lower()))

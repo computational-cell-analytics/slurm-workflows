@@ -207,6 +207,36 @@ class ResolveInputTest(unittest.TestCase):
         self.assertEqual(sgn["sgn_boundary_distance_threshold"], defaults["SGN"]["boundary_distance_threshold"])
         self.assertEqual(ihc["ihc_center_distance_threshold"], defaults["IHC"]["center_distance_threshold"])
 
+    WATERSHED_VALUES = {"center_distance_threshold": 0.35, "boundary_distance_threshold": 0.55,
+                        "distance_smoothing": 1.5}
+
+    def watershed_model(self, *names, model_file=None):
+        """Return the models of the settings, with the parameter files `names`, which hold `WATERSHED_VALUES`.
+
+        The model is a checkpoint folder, or the file `model_file` in the folder. The names are relative to the
+        folder.
+        """
+        folder = os.path.join(self.tmp.name, "models", "IHC_v11")
+        os.makedirs(folder, exist_ok=True)
+        for name in names:
+            write_file(os.path.join(folder, name), json.dumps({"params": self.WATERSHED_VALUES}))
+        if model_file is None:
+            return {"IHC": {"IHC_v11": folder}}
+        write_file(os.path.join(folder, model_file), "")
+        return {"IHC": {"IHC_v11": os.path.join(folder, model_file)}}
+
+    def test_watershed_values_of_the_model(self):
+        expected = [str(value) for value in self.WATERSHED_VALUES.values()]
+        cases = [("best_best_params.json", None), ("ihc_ens_best_params.json", "ihc_ens.pt")]
+        for name, model_file in cases:
+            with self.subTest(name):
+                # Each case sees only its own files.
+                shutil.rmtree(os.path.join(self.tmp.name, "models"), ignore_errors=True)
+                values, notes = self.ihc_step(step="segment_IHC",
+                                              models=self.watershed_model(name, model_file=model_file))
+                self.assertEqual([values[f"ihc_{key}"] for key in self.WATERSHED_VALUES], expected)
+                self.assertNotIn("default", notes)
+
     def test_mask_defaults_and_parameters(self):
         values, _ = self.ihc_step()
         self.assertEqual((values["ihc_masking_threshold"], values["ihc_legacy_mask"]), ("None", "false"))

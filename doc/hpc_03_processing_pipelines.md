@@ -212,9 +212,13 @@ both groups:
 The deploy step takes each value from the first of these sources:
 
 1. The parameter file, e.g. `"sgn_center_distance_threshold": 0.3`.
-2. `best_best_params.json` in the model folder of the version, e.g. of `models.SGN.SGN_v3`.
+2. The watershed parameter file of the model of the version, e.g. of `models.IHC.IHC_v11`:
+   - `best_best_params.json` in a model folder, which holds the checkpoint `best.pt`.
+   - `<name>_best_params.json` next to a model file `<name>.pt`.
 3. The default of the group in the table above.
 
+The grid search of cochlea-net writes the watershed parameter file if its model is the checkpoint file, e.g.
+`<model folder>/best.pt`.
 The dry run shows the values in the line `Placeholder values of <sbatch script>`.
 A new watershed needs the `predictions.zarr` of the apply step, see
 [Cleanup of the intermediate data](#cleanup-of-the-intermediate-data).
@@ -448,7 +452,7 @@ The cochlea-net deployment adds these placeholder values to the settings and the
 | `synapse_ihc_prediction` | The folder of the synapse jobs, from both versions, e.g. `synapse_v3_ihc_v11` | no |
 | `raw_folder`, `converted_name` | `convert_data` only: `1_raw`, and the value of `cochlea`, see [Data conversion](hpc_04_data_conversion.md). `register_stitching` uses `converted_name` too | yes |
 | `prediction_dir` | The prediction folder of the group of the template. For `synapses`, it is `synapse_ihc_prediction` | no |
-| `sgn_center_distance_threshold`, `sgn_boundary_distance_threshold`, `sgn_distance_smoothing`, and the same with `ihc_` | `segment_SGN` and `segment_IHC` only: the watershed values of `best_best_params.json` in the model folder, else the defaults of the group, see [The watershed values of the segmentation](#the-watershed-values-of-the-segmentation) | yes |
+| `sgn_center_distance_threshold`, `sgn_boundary_distance_threshold`, `sgn_distance_smoothing`, and the same with `ihc_` | `segment_SGN` and `segment_IHC` only: the values of the watershed parameter file of the model, else the defaults of the group, see [The watershed values of the segmentation](#the-watershed-values-of-the-segmentation) | yes |
 
 The deployment also names each sbatch script with the model version and the cochlea, e.g.
 `<date>_sbatch_mask_SGN_v3b_MAMD137L.sbatch`.

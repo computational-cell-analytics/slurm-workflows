@@ -207,6 +207,81 @@ class ResolveInputTest(unittest.TestCase):
         self.assertEqual(sgn["sgn_boundary_distance_threshold"], defaults["SGN"]["boundary_distance_threshold"])
         self.assertEqual(ihc["ihc_center_distance_threshold"], defaults["IHC"]["center_distance_threshold"])
 
+    WATERSHED_VALUES = {"center_distance_threshold": 0.35, "boundary_distance_threshold": 0.55,
+                        "distance_smoothing": 1.5}
+
+    def watershed_model(self, *names, model_file=None):
+        """Return the models of the settings, with the parameter files `names`, which hold `WATERSHED_VALUES`.
+
+        The model is a checkpoint folder, or the file `model_file` in the folder. The names are relative to the
+        folder.
+        """
+        folder = os.path.join(self.tmp.name, "models", "IHC_v11")
+        os.makedirs(folder, exist_ok=True)
+        for name in names:
+            write_file(os.path.join(folder, name), json.dumps({"params": self.WATERSHED_VALUES}))
+        if model_file is None:
+            return {"IHC": {"IHC_v11": folder}}
+        write_file(os.path.join(folder, model_file), "")
+        return {"IHC": {"IHC_v11": os.path.join(folder, model_file)}}
+
+    def test_watershed_values_of_the_model(self):
+        expected = [str(value) for value in self.WATERSHED_VALUES.values()]
+        cases = [("best_best_params.json", None), ("ihc_ens_best_params.json", "ihc_ens.pt")]
+        for name, model_file in cases:
+            with self.subTest(name):
+                # Each case sees only its own files.
+                shutil.rmtree(os.path.join(self.tmp.name, "models"), ignore_errors=True)
+                values, notes = self.ihc_step(step="segment_IHC",
+                                              models=self.watershed_model(name, "best_best_params_old.txt",
+                                                                          model_file=model_file))
+                self.assertEqual([values[f"ihc_{key}"] for key in self.WATERSHED_VALUES], expected)
+                self.assertNotIn("default", notes)
+
+    def test_watershed_defaults_give_a_note_for_ihc(self):
+        models = self.watershed_model()
+        values, notes = self.ihc_step(step="segment_IHC", models=models)
+        self.assertEqual(values["ihc_distance_smoothing"], self.module.WATERSHED_DEFAULTS["IHC"]["distance_smoothing"])
+        self.assertIn(f"the watershed parameter file {models['IHC']['IHC_v11']}/best_best_params.json does not "
+                      "exist", notes)
+        self.assertIn("distance_smoothing 0.6", notes)
+
+        # The parameters replace every default, so no default is left for the note.
+        values, notes = self.ihc_step(step="segment_IHC", models=models, ihc_center_distance_threshold="0.3",
+                                      ihc_boundary_distance_threshold="0.5", ihc_distance_smoothing="1.0")
+        self.assertEqual(values["ihc_distance_smoothing"], "1.0")
+        self.assertNotIn("default", notes)
+
+        _, notes = self.ihc_step(step="segment_IHC")
+        self.assertIn("the model /path/to/model does not exist", notes)
+
+        # SGN gets the defaults without a note.
+        settings = {"data_dir": self.tmp.name, "models": {"SGN": {"SGN_v3": "/path/to/model"}}}
+        parameters = {"data_dir": self.tmp.name, "cochlea": self.COCHLEA, "sgn_version": "SGN_v3"}
+        values, _, notes, _ = self.module.prepare_step(settings, parameters,
+                                                       step_template(TEMPLATE_DIR, "segment_SGN"), deploy_args())
+        self.assertEqual(values["sgn_distance_smoothing"], self.module.WATERSHED_DEFAULTS["SGN"]["distance_smoothing"])
+        self.assertNotIn("default", " ".join(notes))
+
+    def test_watershed_file_with_a_similar_name(self):
+        # The jobs got the defaults without a message.
+        with self.assertRaisesRegex(ValueError, "best_best_params.txt"):
+            self.ihc_step(step="segment_IHC", models=self.watershed_model("best_best_params.txt"))
+
+        # The grid search of cochlea-net with the folder as the model writes the file next to the folder, without
+        # an extension of the folder name, or into the folder for a path which ends in '/'.
+        folder = os.path.join(self.tmp.name, "models", "IHC_v11")
+        cases = [(folder, folder + "_best_params.json"), (folder + ".1", folder + "_best_params.json"),
+                 (folder + "/", os.path.join(folder, "_best_params.json"))]
+        for model, grid_search_file in cases:
+            with self.subTest(model):
+                shutil.rmtree(os.path.dirname(folder), ignore_errors=True)
+                os.makedirs(model)
+                write_file(grid_search_file, "{}")
+                with self.assertRaises(ValueError) as error:
+                    self.ihc_step(step="segment_IHC", models={"IHC": {"IHC_v11": model}})
+                self.assertIn(grid_search_file, str(error.exception))
+
     def test_mask_defaults_and_parameters(self):
         values, _ = self.ihc_step()
         self.assertEqual((values["ihc_masking_threshold"], values["ihc_legacy_mask"]), ("None", "false"))

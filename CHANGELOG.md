@@ -3,6 +3,25 @@
 Each version of slurm-workflows has one section, the newest first.
 The headings of a section set the minimum version increase, see [Versioning](CONTRIBUTING.md#versioning).
 
+## 0.6.0 - 2026-12-16
+
+### Changed
+
+- The segment steps read the watershed parameter file under the name which the grid search of cochlea-net writes:
+  the checkpoint without its extension, with `_best_params.json`. For a model folder, the checkpoint is `best.pt`, so
+  the file stays `best_best_params.json`. For a model file `<name>.pt`, the file is `<name>_best_params.json` next to
+  it. Before, the deployment looked for `best_best_params.json` inside the path of a model file, and the job got the
+  defaults.
+- `segment_IHC` gives a note if a default replaces a watershed value of the model, because the watershed parameter
+  file or the model does not exist. The note lists the default values.
+
+### Fixed
+
+- The deployment stops with an error if the watershed parameter file does not exist, but a file with a similar name
+  does, e.g. `best_best_params.txt` in the model folder. A grid search with the model folder as its model writes
+  such a file: `<model folder>_best_params.json` next to the folder, or `_best_params.json` in it for a path which
+  ends in `/`. Before, the job got the defaults of the group without a message.
+
 ## 0.5.1 - 2026-12-11
 
 ### Fixed

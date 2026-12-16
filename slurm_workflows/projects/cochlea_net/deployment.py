@@ -303,10 +303,32 @@ def watershed_parameters(
 
     Returns:
         dict: Watershed parameters of the file of `watershed_parameter_file()`, or None if the file does not exist.
+
+    Raises:
+        ValueError: If the file does not exist, but a file with a similar name does, e.g. 'best_best_params.txt'
+            in the model folder. The defaults of the group would silently replace the values of the model.
     """
     parameter_file = watershed_parameter_file(model_path)
 
     if not os.path.exists(parameter_file):
+        # A similar file has another extension, e.g. 'best_best_params.txt', or comes from the grid search of
+        # cochlea-net with the folder as the model. The grid search removes an extension of the model path, so it
+        # writes '<folder>_best_params.json' next to the folder, 'v12_best_params.json' for a folder 'v12.1', and
+        # '<folder>/_best_params.json' for a path which ends in '/'.
+        stem = os.path.splitext(WATERSHED_PARAMETER_SUFFIX)[0]
+        prefixes = [os.path.splitext(parameter_file)[0]]
+        if os.path.isdir(model_path):
+            prefixes += [os.path.splitext(os.path.normpath(model_path))[0] + stem, os.path.join(model_path, stem)]
+        similar_files = []
+        for prefix in prefixes:
+            folder, start = os.path.split(prefix)
+            if os.path.isdir(folder):
+                similar_files += [os.path.join(folder, name) for name in sorted(os.listdir(folder))
+                                  if name.startswith(start)]
+        if similar_files:
+            raise ValueError(f"The watershed parameter file {parameter_file} does not exist, but similar files do: "
+                             f"{', '.join(similar_files)}. Save the watershed values of the model as "
+                             f"{parameter_file}.")
         return None
 
     with open(parameter_file, "r") as myfile:

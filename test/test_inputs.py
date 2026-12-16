@@ -233,9 +233,29 @@ class ResolveInputTest(unittest.TestCase):
                 # Each case sees only its own files.
                 shutil.rmtree(os.path.join(self.tmp.name, "models"), ignore_errors=True)
                 values, notes = self.ihc_step(step="segment_IHC",
-                                              models=self.watershed_model(name, model_file=model_file))
+                                              models=self.watershed_model(name, "best_best_params_old.txt",
+                                                                          model_file=model_file))
                 self.assertEqual([values[f"ihc_{key}"] for key in self.WATERSHED_VALUES], expected)
                 self.assertNotIn("default", notes)
+
+    def test_watershed_file_with_a_similar_name(self):
+        # The jobs got the defaults without a message.
+        with self.assertRaisesRegex(ValueError, "best_best_params.txt"):
+            self.ihc_step(step="segment_IHC", models=self.watershed_model("best_best_params.txt"))
+
+        # The grid search of cochlea-net with the folder as the model writes the file next to the folder, without
+        # an extension of the folder name, or into the folder for a path which ends in '/'.
+        folder = os.path.join(self.tmp.name, "models", "IHC_v11")
+        cases = [(folder, folder + "_best_params.json"), (folder + ".1", folder + "_best_params.json"),
+                 (folder + "/", os.path.join(folder, "_best_params.json"))]
+        for model, grid_search_file in cases:
+            with self.subTest(model):
+                shutil.rmtree(os.path.dirname(folder), ignore_errors=True)
+                os.makedirs(model)
+                write_file(grid_search_file, "{}")
+                with self.assertRaises(ValueError) as error:
+                    self.ihc_step(step="segment_IHC", models={"IHC": {"IHC_v11": model}})
+                self.assertIn(grid_search_file, str(error.exception))
 
     def test_mask_defaults_and_parameters(self):
         values, _ = self.ihc_step()
